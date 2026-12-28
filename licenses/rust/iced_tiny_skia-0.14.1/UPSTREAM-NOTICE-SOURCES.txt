@@ -1,0 +1,1 @@
+Cargo package iced_tiny_skia 0.14.1 declares MIT; pinned commit was not available from public GitHub API. Same Iced workspace MIT notice verified from 0.14.0 upstream and vendored iced_wgpu. https://github.com/iced-rs/iced/blob/3997291f318a8bc06fa522f5579836fb3feb94df/LICENSE

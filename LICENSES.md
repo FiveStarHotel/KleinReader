@@ -1,0 +1,12 @@
+# Third-party licenses and provenance
+
+Klein Reader is a modified distribution of [Folio](https://github.com/Dethon/folio), MIT, Francisco Crespo, based on commit [a7f6d03](https://github.com/Dethon/folio/tree/a7f6d03bf06d1c41acb10fb358b0f85c03703a6). The original copyright and full license are in LICENSE. Klein Reader modifications are distributed under MIT; see below for component exceptions.
+
+- **HyperGlass:** source adapted from the open-source [RustyFiles rf-glass](https://github.com/gelenmedya/rustyfiles/tree/f64254b4266e63ea3f983492613996b239dc37a7/crates/rf-glass) (Ozer Guzel / gelenmedya, MIT, commit f64254b4266e63ea3f983492613996b239dc37a7). Full upstream MIT notice: vendor/rf-glass/LICENSE and binary notices. No RustyFiles program or DLL is bundled. Modifications: standalone crate dependencies, separate namespace, optical popup lens profile and window composition integration.
+- **Iced** (iced_wgpu 0.14.0): MIT; local renderer patch for transparent DirectComposition and a bounded popup framebuffer-copy pass. License retained in vendor/iced_wgpu/LICENSE.
+- **wgpu-hal** 27.0.4: MIT OR Apache-2.0; local DirectComposition topmost-target patch and compatibility changes. Both notices retained in vendor/wgpu-hal/LICENSE.*.
+- **PDFium** native binary is unmodified official Windows x64 Chromium/PDFium build 151.0.7881.0 from [bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F7881). The package wrapper license and every included component license, including PDFium's BSD/Apache notices, are provided in licenses/PDFium-151.0.7881.0/. SHA-256 of the official DLL is 79D4676B656CFB1ABCEA88F9ADE3B4B0826C5200382DB5F4EC72A636C598C118. See that folder for archive provenance.
+- **Lucide/Feather** icons: ISC/MIT; assets/icons/LICENSE. Embedded Iced font notices (including Fira Sans SIL OFL and conservative Font Awesome attribution) are under licenses/fonts/.
+- **Rust crates:** Cargo.lock pins versions. licenses/RUST-DEPENDENCIES.txt indexes the Windows normal/build dependency tree and per-package notices. The self_cell dependency is used under its Apache-2.0 alternative. All supplied licenses for dual-licensed dependencies are retained. Rust standard library copyright notices are under licenses/rust-toolchain/.
+
+The portable archive includes LICENSE, LICENSES.md, the collected third-party notices, and the two runtime files. Third-party copyrights and licenses remain with their respective authors. No endorsement by Folio, RustyFiles, Iced, PDFium, Microsoft or other projects is implied.

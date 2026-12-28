@@ -1,0 +1,1 @@
+Cargo package hexf-parse 0.2.1 declares CC0-1.0, author Kang Seonghoon; pinned upstream tree contains no separate license file. Standard CC0 text: https://raw.githubusercontent.com/spdx/license-list-data/main/text/CC0-1.0.txt

@@ -1,0 +1,245 @@
+Windows x64 Cargo normal + build dependency tree (Cargo.lock, 243 package/version combinations). Includes build-only notices conservatively, not a claim every crate is linked. Where dual-licensed, supplied alternatives are retained. self_cell is used under Apache-2.0 rather than its GPL alternative. Missing packaged notices were obtained from the published upstream commit where available; exact sources or fallback are recorded per component. Rust std and bundled font notices are separate.
+
+adler2 2.0.1 | 0BSD OR MIT OR Apache-2.0 | rust/adler2-2.0.1/
+arrayref 0.3.9 | BSD-2-Clause | rust/arrayref-0.3.9/
+arrayvec 0.7.8 | MIT OR Apache-2.0 | rust/arrayvec-0.7.8/
+ash 0.38.0+1.3.281 | MIT OR Apache-2.0 | rust/ash-0.38.0+1.3.281/
+autocfg 1.5.1 | Apache-2.0 OR MIT | rust/autocfg-1.5.1/
+base64 0.22.1 | MIT OR Apache-2.0 | rust/base64-0.22.1/
+base64 0.23.1 | MIT OR Apache-2.0 | rust/base64-0.23.1/
+base64ct 1.8.3 | Apache-2.0 OR MIT | rust/base64ct-1.8.3/
+bit-set 0.8.0 | Apache-2.0 OR MIT | rust/bit-set-0.8.0/
+bit-vec 0.8.0 | Apache-2.0 OR MIT | rust/bit-vec-0.8.0/
+bitflags 1.3.2 | MIT/Apache-2.0 | rust/bitflags-1.3.2/
+bitflags 2.13.2 | MIT OR Apache-2.0 | rust/bitflags-2.13.2/
+block-buffer 0.10.4 | MIT OR Apache-2.0 | rust/block-buffer-0.10.4/
+bytemuck 1.25.2 | Zlib OR Apache-2.0 OR MIT | rust/bytemuck-1.25.2/
+bytemuck_derive 1.12.1 | Zlib OR Apache-2.0 OR MIT | rust/bytemuck_derive-1.12.1/
+byteorder 1.5.0 | Unlicense OR MIT | rust/byteorder-1.5.0/
+byteorder-lite 0.1.0 | Unlicense OR MIT | rust/byteorder-lite-0.1.0/
+bytes 1.12.1 | MIT | rust/bytes-1.12.1/
+cfg-if 1.0.5 | MIT OR Apache-2.0 | rust/cfg-if-1.0.5/
+cfg_aliases 0.2.2 | MIT | rust/cfg_aliases-0.2.2/
+chrono 0.4.45 | MIT OR Apache-2.0 | rust/chrono-0.4.45/
+clipboard-win 5.4.1 | BSL-1.0 | rust/clipboard-win-5.4.1/
+codespan-reporting 0.12.0 | Apache-2.0 | rust/codespan-reporting-0.12.0/
+core_maths 0.1.1 | MIT | rust/core_maths-0.1.1/
+cosmic-text 0.15.0 | MIT OR Apache-2.0 | rust/cosmic-text-0.15.0/
+cpufeatures 0.2.17 | MIT OR Apache-2.0 | rust/cpufeatures-0.2.17/
+crc32fast 1.5.2 | MIT OR Apache-2.0 | rust/crc32fast-1.5.2/
+crossbeam-channel 0.5.17 | MIT OR Apache-2.0 | rust/crossbeam-channel-0.5.17/
+crossbeam-utils 0.8.23 | MIT OR Apache-2.0 | rust/crossbeam-utils-0.8.23/
+cryoglyph 0.1.0 | MIT OR Apache-2.0 OR Zlib | rust/cryoglyph-0.1.0/
+crypto-common 0.1.7 | MIT OR Apache-2.0 | rust/crypto-common-0.1.7/
+cursor-icon 1.2.0 | MIT OR Apache-2.0 OR Zlib | rust/cursor-icon-1.2.0/
+data-url 0.3.2 | MIT OR Apache-2.0 | rust/data-url-0.3.2/
+der 0.8.3 | Apache-2.0 OR MIT | rust/der-0.8.3/
+digest 0.10.7 | MIT OR Apache-2.0 | rust/digest-0.10.7/
+document-features 0.2.12 | MIT OR Apache-2.0 | rust/document-features-0.2.12/
+dpi 0.1.2 | Apache-2.0 AND MIT | rust/dpi-0.1.2/
+either 1.19.0 | MIT OR Apache-2.0 | rust/either-1.19.0/
+equivalent 1.0.2 | Apache-2.0 OR MIT | rust/equivalent-1.0.2/
+error-code 3.4.0 | BSL-1.0 | rust/error-code-3.4.0/
+etagere 0.2.15 | MIT/Apache-2.0 | rust/etagere-0.2.15/
+euclid 0.22.14 | MIT OR Apache-2.0 | rust/euclid-0.22.14/
+fdeflate 0.3.7 | MIT OR Apache-2.0 | rust/fdeflate-0.3.7/
+flate2 1.1.10 | MIT OR Apache-2.0 | rust/flate2-1.1.10/
+float-cmp 0.9.0 | MIT | rust/float-cmp-0.9.0/
+foldhash 0.1.5 | Zlib | rust/foldhash-0.1.5/
+foldhash 0.2.0 | Zlib | rust/foldhash-0.2.0/
+folio 0.4.0 | MIT | rust/folio-0.4.0/
+font-types 0.10.1 | MIT OR Apache-2.0 | rust/font-types-0.10.1/
+font-types 0.12.6 | MIT OR Apache-2.0 | rust/font-types-0.12.6/
+fontdb 0.23.0 | MIT | rust/fontdb-0.23.0/
+futures 0.3.34 | MIT OR Apache-2.0 | rust/futures-0.3.34/
+futures-channel 0.3.34 | MIT OR Apache-2.0 | rust/futures-channel-0.3.34/
+futures-core 0.3.34 | MIT OR Apache-2.0 | rust/futures-core-0.3.34/
+futures-io 0.3.34 | MIT OR Apache-2.0 | rust/futures-io-0.3.34/
+futures-macro 0.3.34 | MIT OR Apache-2.0 | rust/futures-macro-0.3.34/
+futures-sink 0.3.34 | MIT OR Apache-2.0 | rust/futures-sink-0.3.34/
+futures-task 0.3.34 | MIT OR Apache-2.0 | rust/futures-task-0.3.34/
+futures-util 0.3.34 | MIT OR Apache-2.0 | rust/futures-util-0.3.34/
+generic-array 0.14.7 | MIT | rust/generic-array-0.14.7/
+gl_generator 0.14.0 | Apache-2.0 | rust/gl_generator-0.14.0/
+glam 0.25.0 | MIT OR Apache-2.0 | rust/glam-0.25.0/
+glow 0.16.0 | MIT OR Apache-2.0 OR Zlib | rust/glow-0.16.0/
+glutin_wgl_sys 0.6.1 | Apache-2.0 | rust/glutin_wgl_sys-0.6.1/
+gpu-alloc 0.6.2 | MIT OR Apache-2.0 | rust/gpu-alloc-0.6.2/
+gpu-alloc-types 0.3.1 | MIT OR Apache-2.0 | rust/gpu-alloc-types-0.3.1/
+gpu-allocator 0.27.0 | MIT OR Apache-2.0 | rust/gpu-allocator-0.27.0/
+gpu-descriptor 0.3.2 | MIT OR Apache-2.0 | rust/gpu-descriptor-0.3.2/
+gpu-descriptor-types 0.2.0 | MIT OR Apache-2.0 | rust/gpu-descriptor-types-0.2.0/
+guillotiere 0.6.2 | MIT/Apache-2.0 | rust/guillotiere-0.6.2/
+half 2.7.1 | MIT OR Apache-2.0 | rust/half-2.7.1/
+harfrust 0.3.2 | MIT | rust/harfrust-0.3.2/
+hashbrown 0.15.5 | MIT OR Apache-2.0 | rust/hashbrown-0.15.5/
+hashbrown 0.16.1 | MIT OR Apache-2.0 | rust/hashbrown-0.16.1/
+hashbrown 0.17.1 | MIT OR Apache-2.0 | rust/hashbrown-0.17.1/
+hexf-parse 0.2.1 | CC0-1.0 | rust/hexf-parse-0.2.1/
+http 1.5.0 | MIT OR Apache-2.0 | rust/http-1.5.0/
+httparse 1.10.1 | MIT OR Apache-2.0 | rust/httparse-1.10.1/
+iced 0.14.0 | MIT | rust/iced-0.14.0/
+iced_core 0.14.0 | MIT | rust/iced_core-0.14.0/
+iced_debug 0.14.0 | MIT | rust/iced_debug-0.14.0/
+iced_futures 0.14.0 | MIT | rust/iced_futures-0.14.0/
+iced_graphics 0.14.0 | MIT | rust/iced_graphics-0.14.0/
+iced_program 0.14.0 | MIT | rust/iced_program-0.14.0/
+iced_renderer 0.14.0 | MIT | rust/iced_renderer-0.14.0/
+iced_runtime 0.14.0 | MIT | rust/iced_runtime-0.14.0/
+iced_tiny_skia 0.14.1 | MIT | rust/iced_tiny_skia-0.14.1/
+iced_wgpu 0.14.0 | MIT | rust/iced_wgpu-0.14.0/
+iced_widget 0.14.2 | MIT | rust/iced_widget-0.14.2/
+iced_winit 0.14.1 | MIT | rust/iced_winit-0.14.1/
+image 0.25.10 | MIT OR Apache-2.0 | rust/image-0.25.10/
+imagesize 0.13.0 | MIT | rust/imagesize-0.13.0/
+indexmap 2.14.2 | Apache-2.0 OR MIT | rust/indexmap-2.14.2/
+itertools 0.15.0 | MIT OR Apache-2.0 | rust/itertools-0.15.0/
+itoa 1.0.19 | MIT OR Apache-2.0 | rust/itoa-1.0.19/
+kamadak-exif 0.6.1 | BSD-2-Clause | rust/kamadak-exif-0.6.1/
+khronos-egl 6.0.0 | MIT/Apache-2.0 | rust/khronos-egl-6.0.0/
+khronos_api 3.1.0 | Apache-2.0 | rust/khronos_api-3.1.0/
+kurbo 0.10.4 | MIT OR Apache-2.0 | rust/kurbo-0.10.4/
+kurbo 0.11.3 | Apache-2.0 OR MIT | rust/kurbo-0.11.3/
+libc 0.2.190 | MIT OR Apache-2.0 | rust/libc-0.2.190/
+libloading 0.8.9 | ISC | rust/libloading-0.8.9/
+libloading 0.9.0 | ISC | rust/libloading-0.9.0/
+libm 0.2.16 | MIT | rust/libm-0.2.16/
+lilt 0.8.2 | MIT | rust/lilt-0.8.2/
+linebender_resource_handle 0.1.1 | Apache-2.0 OR MIT | rust/linebender_resource_handle-0.1.1/
+litrs 1.0.0 | MIT OR Apache-2.0 | rust/litrs-1.0.0/
+lock_api 0.4.14 | MIT OR Apache-2.0 | rust/lock_api-0.4.14/
+log 0.4.34 | MIT OR Apache-2.0 | rust/log-0.4.34/
+lru 0.16.4 | MIT | rust/lru-0.16.4/
+lru 0.18.5 | MIT | rust/lru-0.18.5/
+maybe-owned 0.3.4 | MIT OR Apache-2.0 | rust/maybe-owned-0.3.4/
+memchr 2.8.3 | Unlicense OR MIT | rust/memchr-2.8.3/
+memmap2 0.9.11 | MIT OR Apache-2.0 | rust/memmap2-0.9.11/
+miniz_oxide 0.8.9 | MIT OR Zlib OR Apache-2.0 | rust/miniz_oxide-0.8.9/
+miniz_oxide 0.9.1 | MIT OR Zlib OR Apache-2.0 | rust/miniz_oxide-0.9.1/
+moxcms 0.8.1 | BSD-3-Clause OR Apache-2.0 | rust/moxcms-0.8.1/
+mutate_once 0.1.2 | BSD-2-Clause | rust/mutate_once-0.1.2/
+naga 27.0.3 | MIT OR Apache-2.0 | rust/naga-27.0.3/
+native-tls 0.2.18 | MIT OR Apache-2.0 | rust/native-tls-0.2.18/
+num-traits 0.2.19 | MIT OR Apache-2.0 | rust/num-traits-0.2.19/
+once_cell 1.21.4 | MIT OR Apache-2.0 | rust/once_cell-1.21.4/
+ordered-float 5.5.0 | MIT | rust/ordered-float-5.5.0/
+parking_lot 0.12.5 | MIT OR Apache-2.0 | rust/parking_lot-0.12.5/
+parking_lot_core 0.9.12 | MIT OR Apache-2.0 | rust/parking_lot_core-0.9.12/
+pdfium-render 0.9.4 | MIT OR Apache-2.0 | rust/pdfium-render-0.9.4/
+pem-rfc7468 1.0.0 | Apache-2.0 OR MIT | rust/pem-rfc7468-1.0.0/
+percent-encoding 2.3.2 | MIT OR Apache-2.0 | rust/percent-encoding-2.3.2/
+pico-args 0.5.0 | MIT | rust/pico-args-0.5.0/
+pin-project-lite 0.2.17 | Apache-2.0 OR MIT | rust/pin-project-lite-0.2.17/
+piston-float 1.0.1 | MIT | rust/piston-float-1.0.1/
+png 0.17.16 | MIT OR Apache-2.0 | rust/png-0.17.16/
+png 0.18.1 | MIT OR Apache-2.0 | rust/png-0.18.1/
+presser 0.3.1 | MIT OR Apache-2.0 | rust/presser-0.3.1/
+proc-macro2 1.0.107 | MIT OR Apache-2.0 | rust/proc-macro2-1.0.107/
+profiling 1.0.18 | MIT OR Apache-2.0 | rust/profiling-1.0.18/
+pxfm 0.1.30 | BSD-3-Clause OR Apache-2.0 | rust/pxfm-0.1.30/
+quote 1.0.47 | MIT OR Apache-2.0 | rust/quote-1.0.47/
+range-alloc 0.1.5 | MIT OR Apache-2.0 | rust/range-alloc-0.1.5/
+rangemap 1.8.0 | MIT/Apache-2.0 | rust/rangemap-1.8.0/
+raw-window-handle 0.6.2 | MIT OR Apache-2.0 OR Zlib | rust/raw-window-handle-0.6.2/
+read-fonts 0.35.0 | MIT OR Apache-2.0 | rust/read-fonts-0.35.0/
+read-fonts 0.41.0 | MIT OR Apache-2.0 | rust/read-fonts-0.41.0/
+renderdoc-sys 1.1.0 | MIT OR Apache-2.0 | rust/renderdoc-sys-1.1.0/
+resvg 0.45.1 | Apache-2.0 OR MIT | rust/resvg-0.45.1/
+rf-glass 1.3.5 | MIT | rust/rf-glass-1.3.5/
+rfd 0.17.2 | MIT | rust/rfd-0.17.2/
+rgb 0.8.53 | MIT | rust/rgb-0.8.53/
+roxmltree 0.20.0 | MIT OR Apache-2.0 | rust/roxmltree-0.20.0/
+rustc-hash 1.1.0 | Apache-2.0/MIT | rust/rustc-hash-1.1.0/
+rustc-hash 2.1.3 | Apache-2.0 OR MIT | rust/rustc-hash-2.1.3/
+rustls-pki-types 1.16.0 | MIT OR Apache-2.0 | rust/rustls-pki-types-1.16.0/
+schannel 0.1.30 | MIT | rust/schannel-0.1.30/
+scopeguard 1.2.0 | MIT OR Apache-2.0 | rust/scopeguard-1.2.0/
+self_cell 1.3.0 | Apache-2.0 OR GPL-2.0-only | rust/self_cell-1.3.0/
+serde 1.0.229 | MIT OR Apache-2.0 | rust/serde-1.0.229/
+serde_core 1.0.229 | MIT OR Apache-2.0 | rust/serde_core-1.0.229/
+serde_derive 1.0.229 | MIT OR Apache-2.0 | rust/serde_derive-1.0.229/
+serde_json 1.0.154 | MIT OR Apache-2.0 | rust/serde_json-1.0.154/
+sha2 0.10.9 | MIT OR Apache-2.0 | rust/sha2-0.10.9/
+simd-adler32 0.3.10 | MIT | rust/simd-adler32-0.3.10/
+simplecss 0.2.2 | Apache-2.0 OR MIT | rust/simplecss-0.2.2/
+siphasher 1.0.4 | MIT OR Apache-2.0 | rust/siphasher-1.0.4/
+skrifa 0.37.0 | MIT OR Apache-2.0 | rust/skrifa-0.37.0/
+skrifa 0.44.0 | MIT OR Apache-2.0 | rust/skrifa-0.44.0/
+slab 0.4.12 | MIT | rust/slab-0.4.12/
+slotmap 1.1.1 | Zlib | rust/slotmap-1.1.1/
+smallvec 1.16.3 | MIT OR Apache-2.0 | rust/smallvec-1.16.3/
+smol_str 0.2.2 | MIT OR Apache-2.0 | rust/smol_str-0.2.2/
+softbuffer 0.4.8 | MIT OR Apache-2.0 | rust/softbuffer-0.4.8/
+spirv 0.3.0+sdk-1.3.268.0 | Apache-2.0 | rust/spirv-0.3.0+sdk-1.3.268.0/
+static_assertions 1.1.0 | MIT OR Apache-2.0 | rust/static_assertions-1.1.0/
+strict-num 0.1.1 | MIT | rust/strict-num-0.1.1/
+svg_fmt 0.4.5 | MIT/Apache-2.0 | rust/svg_fmt-0.4.5/
+svgtypes 0.15.3 | Apache-2.0 OR MIT | rust/svgtypes-0.15.3/
+swash 0.2.10 | Apache-2.0 OR MIT | rust/swash-0.2.10/
+syn 2.0.119 | MIT OR Apache-2.0 | rust/syn-2.0.119/
+syn 3.0.7 | MIT OR Apache-2.0 | rust/syn-3.0.7/
+sys-locale 0.3.2 | MIT OR Apache-2.0 | rust/sys-locale-0.3.2/
+thiserror 1.0.69 | MIT OR Apache-2.0 | rust/thiserror-1.0.69/
+thiserror 2.0.21 | MIT OR Apache-2.0 | rust/thiserror-2.0.21/
+thiserror-impl 1.0.69 | MIT OR Apache-2.0 | rust/thiserror-impl-1.0.69/
+thiserror-impl 2.0.21 | MIT OR Apache-2.0 | rust/thiserror-impl-2.0.21/
+tiny-skia 0.11.4 | BSD-3-Clause | rust/tiny-skia-0.11.4/
+tiny-skia-path 0.11.4 | BSD-3-Clause | rust/tiny-skia-path-0.11.4/
+tinyvec 1.13.3 | Zlib OR Apache-2.0 OR MIT | rust/tinyvec-1.13.3/
+tokio 1.53.2 | MIT | rust/tokio-1.53.2/
+tracing 0.1.44 | MIT | rust/tracing-0.1.44/
+tracing-attributes 0.1.31 | MIT | rust/tracing-attributes-0.1.31/
+tracing-core 0.1.36 | MIT | rust/tracing-core-0.1.36/
+ttf-parser 0.25.1 | MIT OR Apache-2.0 | rust/ttf-parser-0.25.1/
+typenum 1.20.1 | MIT OR Apache-2.0 | rust/typenum-1.20.1/
+unicode-bidi 0.3.18 | MIT OR Apache-2.0 | rust/unicode-bidi-0.3.18/
+unicode-ident 1.0.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | rust/unicode-ident-1.0.26/
+unicode-linebreak 0.1.5 | Apache-2.0 | rust/unicode-linebreak-0.1.5/
+unicode-script 0.5.8 | MIT OR Apache-2.0 | rust/unicode-script-0.5.8/
+unicode-segmentation 1.13.3 | MIT OR Apache-2.0 | rust/unicode-segmentation-1.13.3/
+unicode-width 0.2.2 | MIT OR Apache-2.0 | rust/unicode-width-0.2.2/
+ureq 3.5.2 | MIT OR Apache-2.0 | rust/ureq-3.5.2/
+ureq-proto 0.7.1 | MIT OR Apache-2.0 | rust/ureq-proto-0.7.1/
+usvg 0.45.1 | Apache-2.0 OR MIT | rust/usvg-0.45.1/
+utf16string 0.2.0 | MIT OR Apache-2.0 | rust/utf16string-0.2.0/
+utf8-zero 0.8.1 | MIT OR Apache-2.0 | rust/utf8-zero-0.8.1/
+vecmath 1.0.0 | MIT | rust/vecmath-1.0.0/
+version_check 0.9.5 | MIT/Apache-2.0 | rust/version_check-0.9.5/
+web-time 1.1.0 | MIT OR Apache-2.0 | rust/web-time-1.1.0/
+wgpu 27.0.1 | MIT OR Apache-2.0 | rust/wgpu-27.0.1/
+wgpu-core 27.0.3 | MIT OR Apache-2.0 | rust/wgpu-core-27.0.3/
+wgpu-core-deps-windows-linux-android 27.0.0 | MIT OR Apache-2.0 | rust/wgpu-core-deps-windows-linux-android-27.0.0/
+wgpu-hal 27.0.4 | MIT OR Apache-2.0 | rust/wgpu-hal-27.0.4/
+wgpu-types 27.0.1 | MIT OR Apache-2.0 | rust/wgpu-types-27.0.1/
+window_clipboard 0.5.1 | MIT | rust/window_clipboard-0.5.1/
+windows 0.58.0 | MIT OR Apache-2.0 | rust/windows-0.58.0/
+windows 0.62.2 | MIT OR Apache-2.0 | rust/windows-0.62.2/
+windows-collections 0.3.2 | MIT OR Apache-2.0 | rust/windows-collections-0.3.2/
+windows-core 0.58.0 | MIT OR Apache-2.0 | rust/windows-core-0.58.0/
+windows-core 0.62.2 | MIT OR Apache-2.0 | rust/windows-core-0.62.2/
+windows-future 0.3.2 | MIT OR Apache-2.0 | rust/windows-future-0.3.2/
+windows-implement 0.58.0 | MIT OR Apache-2.0 | rust/windows-implement-0.58.0/
+windows-implement 0.60.2 | MIT OR Apache-2.0 | rust/windows-implement-0.60.2/
+windows-interface 0.58.0 | MIT OR Apache-2.0 | rust/windows-interface-0.58.0/
+windows-interface 0.59.3 | MIT OR Apache-2.0 | rust/windows-interface-0.59.3/
+windows-link 0.2.1 | MIT OR Apache-2.0 | rust/windows-link-0.2.1/
+windows-numerics 0.3.1 | MIT OR Apache-2.0 | rust/windows-numerics-0.3.1/
+windows-result 0.2.0 | MIT OR Apache-2.0 | rust/windows-result-0.2.0/
+windows-result 0.4.1 | MIT OR Apache-2.0 | rust/windows-result-0.4.1/
+windows-strings 0.1.0 | MIT OR Apache-2.0 | rust/windows-strings-0.1.0/
+windows-strings 0.5.1 | MIT OR Apache-2.0 | rust/windows-strings-0.5.1/
+windows-sys 0.52.0 | MIT OR Apache-2.0 | rust/windows-sys-0.52.0/
+windows-sys 0.61.2 | MIT OR Apache-2.0 | rust/windows-sys-0.61.2/
+windows-targets 0.52.6 | MIT OR Apache-2.0 | rust/windows-targets-0.52.6/
+windows-threading 0.2.1 | MIT OR Apache-2.0 | rust/windows-threading-0.2.1/
+windows_x86_64_gnu 0.52.6 | MIT OR Apache-2.0 | rust/windows_x86_64_gnu-0.52.6/
+winit 0.30.13 | Apache-2.0 | rust/winit-0.30.13/
+winreg 0.56.0 | MIT | rust/winreg-0.56.0/
+xml-rs 0.8.29 | MIT | rust/xml-rs-0.8.29/
+xmlwriter 0.1.0 | MIT | rust/xmlwriter-0.1.0/
+yazi 0.2.1 | Apache-2.0 OR MIT | rust/yazi-0.2.1/
+zeno 0.3.3 | Apache-2.0 OR MIT | rust/zeno-0.3.3/
+zerocopy 0.8.62 | BSD-2-Clause OR Apache-2.0 OR MIT | rust/zerocopy-0.8.62/
+zerocopy-derive 0.8.62 | BSD-2-Clause OR Apache-2.0 OR MIT | rust/zerocopy-derive-0.8.62/
+zeroize 1.9.2 | Apache-2.0 OR MIT | rust/zeroize-1.9.2/
+zmij 1.0.23 | MIT | rust/zmij-1.0.23/

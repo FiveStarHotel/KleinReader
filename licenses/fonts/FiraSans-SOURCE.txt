@@ -1,0 +1,1 @@
+Bundled by iced_graphics: font metadata explicitly states Digitized data copyright 2012-2016, The Mozilla Foundation and Telefonica S.A.; SIL OFL 1.1 or later. https://raw.githubusercontent.com/google/fonts/main/ofl/firasans/OFL.txt

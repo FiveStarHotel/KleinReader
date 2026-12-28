@@ -1,0 +1,1 @@
+Rust 1.97.1 standard library copyright/third-party notices from the official rustup distribution. Windows system DLLs are not redistributed. The GNU toolchain is only used during compilation; no separate GCC runtime or Windows SDK is bundled.
