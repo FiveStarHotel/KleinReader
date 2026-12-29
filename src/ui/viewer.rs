@@ -512,6 +512,17 @@ impl Viewer {
         }
     }
 
+    /// What the page view paints opaque inside `bounds` of the window, in device pixels: the paper, and all of it behind a slide.
+    fn opaque(&self, bounds: Rectangle) -> Vec<[f32; 4]> {
+        let scale = self.scale_factor;
+        let device = |r: Rectangle| [r.x * scale, r.y * scale, r.width * scale, r.height * scale];
+        if self.slides.is_some() {
+            return vec![device(bounds)];
+        }
+        let origin = Vector::new(bounds.x, bounds.y);
+        self.visible_pages().filter_map(|page| (self.page_rect(page) + origin).intersection(&bounds)).map(device).collect()
+    }
+
     /// Conservative projected paper check for right-aligned floating panels.
     /// Actual page bounds are queried, not document dimensions or zoom alone.
     /// Using the full vertical band keeps the surface stable while scrolling.
@@ -1516,11 +1527,13 @@ pub enum Interaction {
 pub fn view<'a, Message: 'a>(
     viewer: &'a Viewer,
     palette: Palette,
+    glass: isize,
     on_interaction: impl Fn(Interaction) -> Message + 'a,
 ) -> Element<'a, Message> {
     Element::new(View {
         viewer,
         palette,
+        glass,
         on_interaction: Box::new(on_interaction),
     })
 }
@@ -1528,6 +1541,8 @@ pub fn view<'a, Message: 'a>(
 struct View<'a, Message> {
     viewer: &'a Viewer,
     palette: Palette,
+    /// The window with native glass behind it, or 0.
+    glass: isize,
     on_interaction: Box<dyn Fn(Interaction) -> Message + 'a>,
 }
 
@@ -1850,6 +1865,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for View<'_, Message>
 
         let origin = Vector::new(bounds.x, bounds.y);
         let scale = viewer.device_scale();
+
+        if self.glass != 0 {
+            crate::glass::set_opaque(self.glass, &viewer.opaque(bounds));
+        }
+
         let top = viewer.scroll_y;
         let bottom = top + viewer.viewport.height as f64;
         let pages = viewer.visible_pages();
@@ -2707,7 +2727,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             Size::new(800.0, 600.0),
-            view(&viewer, Palette::DARK, |interaction| interaction),
+            view(&viewer, Palette::DARK, 0, |interaction| interaction),
         );
         let move_to = |x, y| {
             Event::Mouse(mouse::Event::CursorMoved {
@@ -2754,7 +2774,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             Size::new(800.0, 600.0),
-            view(&viewer, Palette::DARK, |interaction| interaction),
+            view(&viewer, Palette::DARK, 0, |interaction| interaction),
         );
 
         ui.point_at(Point::new(300.0, 200.0));
@@ -2781,7 +2801,7 @@ pub(crate) mod tests {
             let mut ui = iced_test::Simulator::with_size(
                 iced::Settings::default(),
                 Size::new(800.0, 600.0),
-                view(&viewer, Palette::DARK, |interaction| interaction),
+                view(&viewer, Palette::DARK, 0, |interaction| interaction),
             );
 
             ui.point_at(Point::new(300.0, 200.0));
@@ -2859,7 +2879,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             Size::new(800.0, 600.0),
-            view(&viewer, Palette::DARK, |interaction| interaction),
+            view(&viewer, Palette::DARK, 0, |interaction| interaction),
         );
 
         ui.point_at(Point::new(300.0, 200.0));
@@ -3037,7 +3057,7 @@ pub(crate) mod tests {
         let mut ui = iced_test::Simulator::with_size(
             iced::Settings::default(),
             Size::new(800.0, 600.0),
-            view(&viewer, Palette::DARK, |interaction| interaction),
+            view(&viewer, Palette::DARK, 0, |interaction| interaction),
         );
 
         ui.point_at(Point::new(thumb.x + 2.0, thumb.y + 2.0));

@@ -4,6 +4,8 @@ The repository contains only generated fixtures, including tests/fixtures/sample
 
 The V9 source passed 130 headless tests, 0 failures, and one upstream network-only test intentionally ignored. Tests cover zoom/preview replacement, tab behaviour, selection, search, settings persistence and contrast, layout invariance plus original upstream coverage. Actual offscreen DX12/WGPU tests independently exercised the optical popup and all four themes. The screenshots were generated from the same V9 source using a synthetic showcase PDF; they are not live desktop captures.
 
+What a frame of glass costs the GPU: `cargo test --release --locked -p rf-glass cost_of -- --ignored --nocapture`.
+
 To recreate the accent screenshots on Windows with a compatible GPU, download PDFium first and run:
 
 ~~~powershell

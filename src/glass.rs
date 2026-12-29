@@ -116,6 +116,8 @@ mod platform {
             GlassState::Off=>Status::fallback("HyperGlass inactive"),
         }
     }
+    /// Which parts of the window are painted opaque, in device pixels: no glass is drawn under them.
+    pub fn set_opaque(handle:isize,rects:&[[f32;4]]){if handle!=0{rf_glass::set_opaque(handle,rects);}}
     pub fn detach(handle:isize){if handle!=0{rf_glass::detach(handle);}}
 
     // Query our hidden HWND only. The GetIconInfo bitmaps are owned by this
@@ -150,7 +152,7 @@ mod platform {
 }
 
 #[cfg(windows)]
-pub use platform::{apply,supports_platform,probe,poll,detach};
+pub use platform::{apply,supports_platform,probe,poll,detach,set_opaque};
 
 #[cfg(not(windows))]
 pub fn supports_platform()->Result<(),String>{Err("Native Windows Desktop Acrylic is unavailable on this platform".into())}
@@ -164,3 +166,5 @@ pub fn probe(_:isize)->(Status,String){(Status::fallback("Not Windows"),"No nati
 pub fn poll(_:isize)->Status{Status::fallback("Not Windows")}
 #[cfg(not(windows))]
 pub fn detach(_:isize){}
+#[cfg(not(windows))]
+pub fn set_opaque(_:isize,_:&[[f32;4]]){}

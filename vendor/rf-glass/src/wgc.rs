@@ -10,19 +10,18 @@
 //! `Allowed`, a state that is only READ here: nothing asks the user, and nothing is shown) and a session on the first monitor can be made
 //! and offers the exclusion list. Otherwise the engine uses Desktop Duplication with the display-affinity exclusion, as before.
 //!
-//! HOW. Per monitor: a free-threaded frame pool of two buffers on the engine's own device (frames are textures on our device, no CPU
+//! HOW. Per monitor: a free-threaded frame pool of three buffers on the engine's own device (frames are textures on our device, no CPU
 //! copy), a session with the border and the cursor off. The `FrameArrived` handler only drops a token into a channel; the engine thread
 //! waits on that channel (never spins), takes every frame the pool has, keeps the newest one that was rendered with the current exclusion
-//! list and copies it into the monitor's mirror texture. A frame whose configuration iteration is below the number the last
+//! list and HOLDS it: the frame itself is the monitor's mirror (copying it cost a tenth of the GPU's work for a whole screen, for a
+//! glass that reads a part of it), and it goes back to the pool when the next one is in. A frame whose configuration iteration is below the number the last
 //! `SetWindowExclusionList` returned was rendered with the OLD list (our window may be in it) and is dropped.
 //!
 //! HOW OFTEN. A session is asked for at most 60 frames a second (30 on battery power), see `min_interval_ticks`: the glass is frosted,
 //! nothing it shows needs a fresher backdrop, and every frame costs the engine, the capture service and the graphics driver some work.
 //! (A frame that the engine itself asks for by sending the list again is not held back by that interval: those are rare and only
-//! sent when something needs a fresh picture, see `SessionMonitor::resume` and `Exclusion::nudge`.) Every frame that is taken is copied
-//! WHOLE into the mirror; copying only the parts some glass reads was tried and taken out again (see `docs/design/dock.md`): it saved
-//! about seven microseconds of GPU time a frame and nothing measurable on the CPU, and it made the mirror's contents depend on the
-//! dirty rectangles of every frame being true across the frames the interval skips.
+//! sent when something needs a fresh picture, see `SessionMonitor::resume` and `Exclusion::nudge`.) Every frame is a whole picture of
+//! the screen, so nothing here depends on the dirty rectangles being true across the frames the interval skips.
 //!
 #![allow(non_snake_case)] // the hand-declared interfaces keep the names of the WinRT methods
 
@@ -512,7 +511,8 @@ pub(super) fn refresh_period_ticks(hz: u32) -> i64 {
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
-const POOL_BUFFERS: i32 = 2;
+/// One is held as the mirror, two take the frames that come meanwhile.
+const POOL_BUFFERS: i32 = 3;
 /// How long the mirror stays unused after a list was sent when no frame answers it (a list change forces a frame within 3 to 12 ms).
 const PENDING_MAX: Duration = Duration::from_millis(500);
 /// Frames of the wrong size in a row, after the pool was made anew, before the session is given up.
@@ -544,7 +544,11 @@ impl Drop for Live {
 pub(super) struct SessionMonitor {
     /// The monitor in desktop coordinates.
     pub rect: RECT,
+    /// The picture of the frame in `held`.
     pub mirror: Option<Source>,
+    held: Option<Direct3D11CaptureFrame>,
+    /// The size in pixels the pool was made for.
+    size: (u32, u32),
     /// The mirror holds a picture of the desktop.
     pub has_image: bool,
     hmon: isize,
@@ -576,7 +580,7 @@ pub(super) struct SessionMonitor {
     /// Frames in a row that had another size than the mirror although the pool was made anew for it (in-flight ones are dropped; this
     /// many in a row is an error).
     mismatched: u32,
-    /// When the exclusion list was last sent while no frame made with it has been copied yet: the mirror may still hold our own windows,
+    /// When the exclusion list was last sent while no frame made with it has come yet: the mirror may still hold our own windows,
     /// so nothing is drawn from it (`ready`).
     pending: Option<Instant>,
     /// How long the last `SetWindowExclusionList` took, for the manual check.
@@ -761,11 +765,12 @@ impl SessionMonitor {
                 }))
                 .map_err(step("the close handler"))?,
         );
-        let mirror = Source::new(g, size.Width as u32, size.Height as u32, None).map_err(step("the mirror texture"))?;
         live.session.StartCapture().map_err(step("starting the capture"))?;
         Ok(SessionMonitor {
             rect,
-            mirror: Some(mirror),
+            mirror: None,
+            held: None,
+            size: (size.Width as u32, size.Height as u32),
             has_image: false,
             hmon,
             live,
@@ -832,7 +837,7 @@ impl SessionMonitor {
     ///
     /// `cmds` is the engine's command queue: a command waiting in it (a popup registered, a window attached) ends the wait and keeps this
     /// turn from taking any frame, so the engine reads the command and sends the new list BEFORE a frame that may show the new window is
-    /// copied. The frames stay in the pool; the ones made with the old list are dropped by their iteration on the next turn.
+    /// used. The frames stay in the pool; the ones made with the old list are dropped by their iteration on the next turn.
     ///
     /// `also` are the wake channels of the engine's OTHER monitors: only the first monitor of a turn waits, and without them a frame on
     /// a second monitor would be noticed only when that wait ran out.
@@ -874,7 +879,7 @@ impl SessionMonitor {
         Ok(())
     }
 
-    /// Takes every frame the pool has, keeps the newest one made with the current list, and copies it into the mirror. `frame` of the
+    /// Takes every frame the pool has, keeps the newest one made with the current list, and makes it the mirror. `frame` of the
     /// result is true only for a frame made with the current list: frames of an older one are dropped and do not end the caller's wait.
     unsafe fn take(&mut self, g: &Gpu) -> Result<Taken, MonError> {
         let mut newest: Option<Direct3D11CaptureFrame> = None;
@@ -918,16 +923,24 @@ impl SessionMonitor {
             }
             drop_frame(newest.replace(f));
         }
-        if queued >= POOL_BUFFERS as usize {
+        if queued + usize::from(self.held.is_some()) >= POOL_BUFFERS as usize {
             // Every buffer was full, so the system may have skipped frames. Any window may be touched: the rectangles of this frame
             // are not trusted.
             dirty.merge(Dirty::All);
         }
         let Some(frame) = newest else { return Ok(Taken { frame: false, image: false, dirty: Dirty::none() }) };
         let was = self.has_image;
-        let image = self.copy_frame(g, &frame);
-        let _ = frame.Close();
-        let image = image?;
+        let source = self.source_of(g, &frame);
+        let image = matches!(source, Ok(Some(_)));
+        // the frame that is not wanted (this one, or the one held until now) goes back to the pool
+        let done = if image { self.held.replace(frame) } else { Some(frame) };
+        if let Some(source) = source? {
+            self.mirror = Some(source);
+            self.has_image = true;
+            self.mismatched = 0;
+            self.pending = None;
+        }
+        drop_frame(done);
         if image {
             if !was {
                 dirty = Dirty::All;
@@ -937,9 +950,9 @@ impl SessionMonitor {
         Ok(Taken { frame: true, image, dirty: if image { dirty } else { Dirty::none() } })
     }
 
-    /// Copies a frame into the mirror (all of it). False when the frame had another size than the mirror (it is dropped; the pool and the
-    /// mirror are made anew when the monitor really changed its size).
-    unsafe fn copy_frame(&mut self, g: &Gpu, frame: &Direct3D11CaptureFrame) -> Result<bool, MonError> {
+    /// The picture of a frame. `None` when the frame has another size than the pool was made for (the pool is made anew when the monitor
+    /// really changed its size).
+    unsafe fn source_of(&mut self, g: &Gpu, frame: &Direct3D11CaptureFrame) -> Result<Option<Source>, MonError> {
         let lost = |what: &str, e: windows::core::Error| {
             if is_device_lost(&e) { MonError::Device(format!("{what}: {e}")) } else { Self::backend(format!("{what}: {e}")) }
         };
@@ -950,49 +963,42 @@ impl SessionMonitor {
             .map_err(|e| lost("a frame's GPU texture", e))?;
         let mut td = D3D11_TEXTURE2D_DESC::default();
         tex.GetDesc(&mut td);
-        let Some(m) = self.mirror.as_ref() else { return Err(MonError::Monitor("no mirror of the monitor".into())) };
         if td.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
             return Err(Self::backend(format!("the captured frame is {:?}, not B8G8R8A8", td.Format)));
         }
         // The pool keeps delivering buffers of the size it was made with after the monitor changed its resolution or rotation, with
         // the new picture in `ContentSize`: compared on every frame.
-        let content = frame.ContentSize().map(|s| (s.Width, s.Height)).unwrap_or((m.w as i32, m.h as i32));
+        let content = frame.ContentSize().map(|s| (s.Width, s.Height)).unwrap_or((self.size.0 as i32, self.size.1 as i32));
         let item = &self.live.item;
         let item_size = || item.Size().map(|s| (s.Width, s.Height)).unwrap_or((0, 0));
-        match size_check(content, (td.Width, td.Height), (m.w, m.h), item_size) {
+        match size_check(content, (td.Width, td.Height), self.size, item_size) {
             SizeCheck::Fine => {}
             SizeCheck::Recreate => {
-                self.resize(g)?;
-                return Ok(false);
+                self.resize()?;
+                return Ok(None);
             }
             SizeCheck::Stale => {
                 self.mismatched += 1;
                 if self.mismatched > MAX_MISMATCHED {
                     return Err(Self::backend("frames keep arriving in another size than the capture item"));
                 }
-                return Ok(false);
+                return Ok(None);
             }
         }
-        g.ctx.CopyResource(&m.tex, &tex);
-        self.has_image = true;
-        self.mismatched = 0;
-        self.pending = None;
-        Ok(true)
+        Source::of(g, tex, td.Width, td.Height).map(Some).map_err(|e| lost("reading a frame", e))
     }
 
-    /// The monitor changed its size: a pool and a mirror of the new size. Frames of the old size are dropped meanwhile.
-    unsafe fn resize(&mut self, g: &Gpu) -> Result<(), MonError> {
+    /// The monitor changed its size: a pool of the new size. Frames of the old size are dropped meanwhile.
+    unsafe fn resize(&mut self) -> Result<(), MonError> {
         let size = self.live.item.Size().map_err(|e| Self::backend(format!("the capture item's size: {e}")))?;
         if size.Width <= 0 || size.Height <= 0 {
             return Err(Self::backend("the capture item has no size"));
         }
         log::info!("glass: the monitor is now {}x{} px, the capture is made anew", size.Width, size.Height);
         self.live.pool.Recreate(&self.winrt, FORMAT, POOL_BUFFERS, size).map_err(|e| Self::backend(format!("recreating the frame pool: {e}")))?;
-        match Source::new(g, size.Width as u32, size.Height as u32, None) {
-            Ok(s) => self.mirror = Some(s),
-            Err(e) if is_device_lost(&e) => return Err(MonError::Device(format!("device lost: {e}"))),
-            Err(e) => return Err(MonError::Monitor(format!("the mirror texture of {}x{} px could not be made: {e}", size.Width, size.Height))),
-        }
+        self.size = (size.Width as u32, size.Height as u32);
+        self.mirror = None;
+        self.held = None;
         self.has_image = false;
         self.mismatched = 0;
         Ok(())
