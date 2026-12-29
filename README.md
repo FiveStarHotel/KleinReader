@@ -2,9 +2,9 @@
 
 A compact, portable PDF and Word viewer for Windows, built in Rust. Read, search and navigate documents without an editor getting in the way.
 
-![Klein Reader – Glass and violet accent](docs/glass-violet.png)
+![Klein Reader – live HyperGlass, floating settings and violet accent](docs/hyperglass-desktop.png)
 
-*Actual offscreen GPU render with a synthetic demonstration PDF. The screenshots show the reader interface and document-layer optics, not a live capture of someone's desktop.*
+*Live Windows screenshot supplied by the project owner: real desktop HyperGlass, edge refraction and floating settings with a violet accent. Background artwork is shown for demonstration only; it is not bundled with the application or covered by its source-code license.*
 
 ## Features
 
@@ -19,6 +19,10 @@ A compact, portable PDF and Word viewer for Windows, built in Rust. Read, search
 
 <details>
 <summary>More theme screenshots</summary>
+
+![Klein Reader – Glass and violet accent](docs/glass-violet.png)
+
+*Offscreen GPU render with a synthetic demonstration PDF.*
 
 ![Light with violet accent](docs/light-violet.png)
 
