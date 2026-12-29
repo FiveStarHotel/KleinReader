@@ -1,6 +1,7 @@
 //! Application state and the message loop.
 
 mod slides;
+mod shortcuts;
 mod updates;
 
 use std::ops::Range;
@@ -990,8 +991,9 @@ impl App {
 
                 self.viewer.clear_selection();
             }
-            Message::Key(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
-                return self.key_pressed(key, modifiers);
+            Message::Key(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) => {
+                // keyboard::listen only delivers events the focused widgets ignored.
+                return self.key_pressed(shortcuts::command_key(key, physical_key, modifiers), modifiers);
             }
             Message::Key(keyboard::Event::ModifiersChanged(modifiers)) => {
                 self.modifiers = modifiers;
@@ -1284,6 +1286,8 @@ impl App {
     }
 
     fn key_pressed(&mut self, key: Key, modifiers: keyboard::Modifiers) -> Task<Message> {
+        // AltGr appears as Ctrl+Alt on Windows. Do not claim text/OS chords.
+        if shortcuts::reserved_modifiers(modifiers) { return Task::none(); }
         if self.viewer.slide().is_some() {
             return self.slide_key_pressed(key, modifiers);
         }
@@ -1832,10 +1836,14 @@ mod tests {
         settle(&mut app, |a| a.document().is_some_and(|d| d.path == second) && a.opening.is_none());
         assert_eq!(app.documents.len(),2);
         assert_eq!(app.active_document(),Some(1));
-        let _=app.update(Message::SwitchDocument(0));
+        let _=app.update(Message::Key(shortcut_event(Key::Named(Named::Tab),keyboard::key::Code::Tab,keyboard::Modifiers::COMMAND,None)));
         settle(&mut app, |a| a.document().is_some_and(|d| d.path == first) && a.opening.is_none());
         assert_eq!(app.viewer.current_page(),1);
-        let _=app.update(Message::CloseDocument(0));
+        let _=app.update(Message::Key(shortcut_event(Key::Named(Named::Tab),keyboard::key::Code::Tab,keyboard::Modifiers::COMMAND|keyboard::Modifiers::SHIFT,None)));
+        settle(&mut app, |a| a.document().is_some_and(|d| d.path == second) && a.opening.is_none());
+        let _=app.update(Message::Key(shortcut_event(Key::Named(Named::Tab),keyboard::key::Code::Tab,keyboard::Modifiers::COMMAND,None)));
+        settle(&mut app, |a| a.document().is_some_and(|d| d.path == first) && a.opening.is_none());
+        let _=app.update(Message::Key(shortcut_event(Key::Character("\u{446}".into()),keyboard::key::Code::KeyW,keyboard::Modifiers::COMMAND,None)));
         settle(&mut app, |a| a.document().is_some_and(|d| d.path == second) && a.opening.is_none());
         assert_eq!(app.documents.len(),1);
         assert_eq!(app.active_document(),Some(0));
@@ -2071,6 +2079,123 @@ mod tests {
         assert_eq!(boot().palette.appearance, Appearance::Glass);
     }
 
+    fn shortcut_event(key: Key, code: keyboard::key::Code, modifiers: keyboard::Modifiers,
+                      text: Option<&str>) -> keyboard::Event {
+        keyboard::Event::KeyPressed {
+            modified_key: key.clone(), key, physical_key: keyboard::key::Physical::Code(code),
+            location: keyboard::Location::Standard, modifiers, text: text.map(Into::into),
+            repeat: false,
+        }
+    }
+
+    #[test]
+    fn russian_shortcuts_reach_the_application_dispatch() {
+        use keyboard::{Modifiers as M, key::Code};
+        let scratch=Scratch::new("ru-hotkeys");
+        let mut app=reading(&scratch,None);
+        let key=|app: &mut App, label: &str, code, modifiers| {
+            let _=app.update(Message::Key(shortcut_event(Key::Character(label.into()),code,modifiers,None)));
+        };
+        let initial=app.sidebar.open;
+        key(&mut app,"\u{438}",Code::KeyB,M::NONE);
+        key(&mut app,"\u{438}",Code::KeyB,M::COMMAND|M::ALT);
+        assert_eq!(app.sidebar.open,initial, "normal typing / AltGr are not commands");
+        key(&mut app,"\u{438}",Code::KeyB,M::COMMAND);
+        assert_ne!(app.sidebar.open,initial);
+        key(&mut app,"b",Code::KeyB,M::COMMAND);
+        assert_eq!(app.sidebar.open,initial);
+
+        key(&mut app,"\u{430}",Code::KeyF,M::COMMAND);
+        assert!(app.find.open);
+        let _=app.update(Message::Escape);
+        assert!(!app.find.open);
+        key(&mut app,"\u{431}",Code::Comma,M::COMMAND);
+        assert!(app.settings_open);
+        key(&mut app,",",Code::Comma,M::COMMAND);
+        assert!(!app.settings_open);
+
+        key(&mut app,"1",Code::Digit1,M::COMMAND);
+        assert_eq!(app.viewer.fit(),Fit::Width);
+        key(&mut app,"2",Code::Numpad2,M::COMMAND);
+        assert_eq!(app.viewer.fit(),Fit::Page);
+        key(&mut app,"0",Code::Digit0,M::COMMAND);
+        assert_eq!(app.viewer.zoom(),1.);
+        key(&mut app,"=",Code::Equal,M::COMMAND|M::SHIFT);
+        assert!(app.viewer.zoom()>1.);
+        let zoom=app.viewer.zoom();
+        key(&mut app,"-",Code::NumpadSubtract,M::COMMAND);
+        assert!(app.viewer.zoom()<zoom);
+        let before=app.viewer.is_two_up();
+        key(&mut app,"3",Code::Digit3,M::COMMAND);
+        assert_ne!(app.viewer.is_two_up(),before);
+        key(&mut app,"\u{444}",Code::KeyA,M::COMMAND);
+        assert!(app.viewer.selection().is_some());
+    }
+
+    #[test]
+    fn focused_reader_fields_keep_text_and_editor_shortcuts_first() {
+        use iced::{Event, event::Status};
+        use keyboard::{Modifiers as M, key::Code};
+        let scratch=Scratch::new("ru-focus");
+        let mut app=reading(&scratch,None);
+
+        // Exercise the actual Find, page number and accent HEX fields in the
+        // application widget tree, not a global keyboard hook or a real clipboard.
+        app.find.open=true;
+        app.find.query="find-fixture".into();
+        app.page_input="777".into();
+        app.accent_input="#123ABC".into();
+        for (field, settings_open, expected) in [
+            ("find-fixture",false,"find"),
+            ("777",false,"page"),
+            ("#123ABC",true,"accent"),
+        ] {
+            app.settings_open=settings_open;
+            app.find.open=expected=="find";
+            let mut sim=iced_test::Simulator::with_size(iced::Settings::default(),Size::new(1180.,840.),app.view());
+            let _=sim.click(field).expect("actual reader text field");
+            assert!(sim.find(iced_test::selector::is_focused()).is_ok(),"{expected}");
+            let _=sim.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(M::COMMAND))]);
+            for (label,code) in [("a",Code::KeyA),("c",Code::KeyC),("v",Code::KeyV),("x",Code::KeyX),
+                                 ("\u{444}",Code::KeyA),("\u{441}",Code::KeyC),("\u{43c}",Code::KeyV),("\u{447}",Code::KeyX)] {
+                let statuses=sim.simulate([Event::Keyboard(shortcut_event(Key::Character(label.into()),code,M::COMMAND,None))]);
+                assert_eq!(statuses,[Status::Captured],"{expected}: editor shortcut {label}");
+            }
+            // Ctrl+F and Ctrl+Shift+G are not text editing commands, so Iced
+            // leaves them ignored for keyboard::listen to dispatch to the reader.
+            for (label,code,modifiers) in [("\u{430}",Code::KeyF,M::COMMAND),("\u{41f}",Code::KeyG,M::COMMAND|M::SHIFT)] {
+                let _=sim.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers))]);
+                assert_eq!(sim.simulate([Event::Keyboard(shortcut_event(Key::Character(label.into()),code,modifiers,None))]),
+                           [Status::Ignored],"{expected}: app shortcut {label}");
+            }
+            let altgr=M::COMMAND|M::ALT;
+            let _=sim.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(altgr))]);
+            assert_eq!(sim.simulate([Event::Keyboard(shortcut_event(Key::Character("f".into()),Code::KeyF,altgr,Some("@")))]), [Status::Captured]);
+            let _=sim.simulate([Event::Keyboard(keyboard::Event::ModifiersChanged(M::NONE))]);
+            assert_eq!(sim.simulate([Event::Keyboard(shortcut_event(Key::Character("f".into()),Code::KeyF,M::NONE,Some("f")))]), [Status::Captured]);
+            assert_eq!(sim.simulate([Event::Keyboard(shortcut_event(
+                Key::Character("\u{44f}".into()),Code::KeyZ,M::NONE,Some("\u{44f}")))]), [Status::Captured]);
+            // An IME commit is still a text event and is handled by the focused field.
+            assert_eq!(sim.simulate([Event::InputMethod(iced::advanced::input_method::Event::Commit("\u{431}\u{432}".into()))]),
+                       [Status::Captured]);
+            let messages:Vec<_>=sim.into_messages().collect();
+            for character in ['@','f'] {
+                assert!(messages.iter().any(|m|match (expected,m) {
+                    ("find",Message::FindInput(s))|("page",Message::PageInput(s))|("accent",Message::AccentInput(s))=>s.contains(character),
+                    _=>false,
+                }),"{expected}: ordinary or AltGr text survived");
+            }
+            assert!(messages.iter().any(|m|match (expected,m) {
+                ("find",Message::FindInput(s))|("page",Message::PageInput(s))|("accent",Message::AccentInput(s))=>s.contains("\u{44f}"),
+                _=>false,
+            }),"{expected}: original Cyrillic text survived");
+            assert!(messages.iter().any(|m|match (expected,m) {
+                ("find",Message::FindInput(s))|("page",Message::PageInput(s))|("accent",Message::AccentInput(s))=>s.contains("\u{431}\u{432}"),
+                _=>false,
+            }),"{expected}: IME commit survived");
+        }
+    }
+
     fn press(app: &mut App, key: Named) {
         let _ = app.key_pressed(Key::Named(key), keyboard::Modifiers::default());
         let _ = app.update(Message::Engine);
@@ -2178,6 +2303,10 @@ mod tests {
         settle(&mut app, |app| !app.find.searching);
 
         assert_eq!(app.viewer.match_count(), 2);
+        assert_eq!(app.viewer.current_match(), Some(1));
+        let _=app.update(Message::Key(shortcut_event(Key::Character("\u{43f}".into()),keyboard::key::Code::KeyG,keyboard::Modifiers::COMMAND,None)));
+        assert_eq!(app.viewer.current_match(), Some(2));
+        let _=app.update(Message::Key(shortcut_event(Key::Character("\u{41f}".into()),keyboard::key::Code::KeyG,keyboard::Modifiers::COMMAND|keyboard::Modifiers::SHIFT,None)));
         assert_eq!(app.viewer.current_match(), Some(1));
     }
 }

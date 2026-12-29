@@ -28,3 +28,13 @@ The portable release was rebuilt from the same runtime source, lockfile and vend
 ## V10 branding verification
 
 The approved transparent PNG is used by Iced for the window icon, and the matching nine-size ICO is linked into the Windows EXE for Explorer/taskbar. The hidden `--glass-probe` also reports the actual HWND icon bitmap dimensions. This probe does not activate a visible window or capture the desktop.
+
+## RU/EN keyboard shortcut regression
+App-wide bindings are processed only for Iced keyboard events ignored by widgets; the logical Latin key stays primary and non-Latin characters use the physical key fallback. No OS layout changes, keyboard hook or text rewriting. Ctrl+Alt/AltGr and Windows-key chords are not app commands.
+- Ctrl+O open, Ctrl+W close tab, Ctrl+Tab / Ctrl+Shift+Tab next/previous tab.
+- Ctrl+F and F3 find; Ctrl+G / Ctrl+Shift+G, F3 / Shift+F3, Enter / Shift+Enter next/previous occurrence.
+- Ctrl+P print, Ctrl+E export, Ctrl+B sidebar, Ctrl+, settings.
+- Ctrl+A select document, Ctrl+C copy document selection. Focused input still owns Ctrl+A/C/X/V.
+- Ctrl+= or Ctrl++ zoom in, Ctrl+- zoom out, Ctrl+0 100%, Ctrl+1 fit width, Ctrl+2 fit page, Ctrl+3 two-page view. Includes numpad plus/minus/0–3.
+- Arrows, PageUp/PageDown, Space/Shift+Space, Home/End navigate. F5 and Shift+F5 start presentation. F5/Escape leave; slides use arrows, PgUp/PgDn, Space/Shift+Space, Enter, Backspace, Home/End. Escape also dismisses find/settings/selection.
+Regression checks synthesize Iced logical and physical key events for Russian JCUKEN and English, uppercase, Ctrl+Shift, punctuation, digits/numpad, named navigation, no-modifier typing, AltGr and IME. Focused Find/page/HEX inputs must capture text and editing commands while leaving app commands ignored for keyboard::listen. Actual Windows layout acceptance remains with the user; no global input injection.
