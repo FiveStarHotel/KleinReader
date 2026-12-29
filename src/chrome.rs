@@ -27,7 +27,15 @@ mod platform {
    unsafe{DefSubclassProc(hwnd,msg,wp,lp)}
  }
  pub fn show_qa(handle:isize){if handle!=0{let hwnd=HWND(handle as *mut _);let _=unsafe{SetWindowPos(hwnd,Some(HWND_TOPMOST),2270,110,1180,840,SWP_SHOWWINDOW|SWP_NOACTIVATE)};}}
- pub fn install(handle:isize){if handle!=0{let hwnd=HWND(handle as *mut _);let _=unsafe{SetWindowSubclass(hwnd,Some(proc),ID,0)};}}
+ // Iced/winit supplies the small window icon, but does not supply a
+ // separate taskbar icon through its platform settings. Reuse the owned
+ // small icon for ICON_BIG; winit keeps that HICON alive for the window.
+ pub fn install(handle:isize){if handle!=0{let hwnd=HWND(handle as *mut _);unsafe{
+   let small=SendMessageW(hwnd,WM_GETICON,Some(WPARAM(ICON_SMALL as usize)),None);
+   let big=SendMessageW(hwnd,WM_GETICON,Some(WPARAM(ICON_BIG as usize)),None);
+   if small.0!=0 && big.0==0{let _=SendMessageW(hwnd,WM_SETICON,Some(WPARAM(ICON_BIG as usize)),Some(LPARAM(small.0)));}
+   let _=SetWindowSubclass(hwnd,Some(proc),ID,0);
+ }}}
  #[test] fn title_hit_regions(){assert_eq!(hit(100,15,1180,840,96,false),Some(HTCAPTION as i32));assert_eq!(hit(1150,15,1180,840,96,false),None);assert_eq!(hit(0,0,1180,840,96,false),Some(HTTOPLEFT as i32));assert_eq!(hit(0,0,1180,840,96,true),Some(HTCAPTION as i32));assert_eq!(hit(100,100,1180,840,96,false),None);}
 }
 #[cfg(windows)] pub use platform::{install,show_qa};

@@ -22,3 +22,7 @@ The executable also supports a no-window zoom regression helper: KleinReader.exe
 ## V9 portable release smoke checks
 
 The portable release was rebuilt from the same runtime source, lockfile and vendored sources with machine-specific path remapping. A fresh extraction of the portable ZIP passed the no-window synthetic PDF zoom regression (13 settled and 24 superseded zoom requests), Markdown export from the upstream synthetic fixture, read-only Windows accent probe and hidden DirectComposition/COPY_SRC capability probe. No visible desktop capture was attached. The prior V9 implementation was tested with native Word export; Word COM was not rerun during packaging to avoid interfering with another Word session. The public fetch helper was exercised against the exact official archive and a second invocation verified the cached DLL. The equivalent locked sanitized build completed; the public build helper was syntax-checked, not rerun on a separate clean Windows machine.
+
+## V10 branding verification
+
+The approved transparent PNG is used by Iced for the window icon, and the matching nine-size ICO is linked into the Windows EXE for Explorer/taskbar. The hidden `--glass-probe` also reports the actual HWND icon bitmap dimensions. This probe does not activate a visible window or capture the desktop.

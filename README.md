@@ -1,5 +1,7 @@
 # Klein Reader
 
+<img src="assets/icon/folio.png" alt="Klein Reader purple glass book icon" width="104">
+
 A compact, portable PDF and Word viewer for Windows, built in Rust. Read, search and navigate documents without an editor getting in the way.
 
 ![Klein Reader – live HyperGlass, floating settings and violet accent](docs/hyperglass-desktop.png)
@@ -61,7 +63,7 @@ In the source directory, download the pinned [official PDFium binary archive](ht
 .\scripts\build-release.ps1
 ~~~
 
-The build uses Cargo's locked dependencies, the checked-in MIT/Apache renderer patches, and GNU x64. If Rust's self-contained linker is unavailable, install a trusted MinGW-w64 x64 toolchain (for example official MSYS2 packages appropriate to your target) and put the required linker in PATH. The executable is generated under target/x86_64-pc-windows-gnu/release/folio.exe; the script stages a fresh dist/KleinReader/ with the renamed EXE, PDFium and notices. Folio is the inherited internal crate/binary name; V9 is the Klein Reader release designation.
+The build uses Cargo's locked dependencies, the checked-in MIT/Apache renderer patches, and GNU x64. If Rust's self-contained linker is unavailable, install a trusted MinGW-w64 x64 toolchain (for example official MSYS2 packages appropriate to your target) and put the required linker in PATH. The executable is generated under target/x86_64-pc-windows-gnu/release/folio.exe; the script stages a fresh dist/KleinReader/ with the renamed EXE, PDFium and notices. Folio is the inherited internal crate/binary name; V10 is the branded Klein Reader Windows release designation. The Windows build also requires MinGW-w64 windres for the executable icon.
 
 To run headless fixture tests after fetching PDFium:
 

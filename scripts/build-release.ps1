@@ -22,6 +22,13 @@ if (!(Test-Path -LiteralPath $linker)) {
 $env:CC = $linker
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = $linker
 $env:Path = "$self;$bin;$env:Path"
+# GNU's linker needs a COFF icon resource, created by MinGW-w64 windres.
+$windres = Get-Command x86_64-w64-mingw32-windres.exe -ErrorAction SilentlyContinue
+if (!$windres) {
+    $windres = Get-Command windres.exe -ErrorAction SilentlyContinue
+}
+if (!$windres) { throw 'MinGW-w64 windres is required to embed the Windows icon.' }
+$env:WINDRES = $windres.Source
 $env:CARGO_TARGET_DIR = Join-Path $root 'target'
 $env:CARGO_PROFILE_RELEASE_LTO = 'off'
 $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = '8'

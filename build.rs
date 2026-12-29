@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 fn main() {
     let target = std::env::var("TARGET").unwrap();
 
-    if target.contains("windows-msvc") {
-        embed_icon();
+    if target.contains("windows") {
+        embed_icon(&target);
     }
 
     let library = if target.contains("windows") {
@@ -47,9 +47,9 @@ fn main() {
 
 /// Links `assets/icon/folio.ico` into the executable as its icon resource.
 ///
-/// The resource file is written here rather than by a resource compiler,
-/// which the cross-build does not have: the linker takes a `.res` as it is.
-fn embed_icon() {
+/// Build the resource table directly, then convert it to COFF with MinGW-w64
+/// windres for GNU. The MSVC linker accepts the resource file directly.
+fn embed_icon(target: &str) {
     let icon =
         Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("assets/icon/folio.ico");
 
@@ -60,6 +60,19 @@ fn embed_icon() {
 
     std::fs::write(&resource, icon_resource(&ico)).expect("write icon.res");
 
+    // The MSVC linker accepts .res; GNU needs its COFF equivalent.
+    let resource = if target.ends_with("-gnu") {
+        println!("cargo:rerun-if-env-changed=WINDRES");
+        let windres = std::env::var_os("WINDRES")
+            .unwrap_or_else(|| "x86_64-w64-mingw32-windres.exe".into());
+        let object = resource.with_extension("o");
+        let status = std::process::Command::new(windres)
+            .args(["--input-format=res", "--output-format=coff", "-i"])
+            .arg(&resource).arg("-o").arg(&object)
+            .status().expect("run MinGW-w64 windres for the Windows icon");
+        assert!(status.success(), "windres failed to translate the Windows icon");
+        object
+    } else { resource };
     // Binaries only: test executables have no use for an icon.
     println!("cargo:rustc-link-arg-bins={}", resource.display());
 }

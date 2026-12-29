@@ -118,12 +118,33 @@ mod platform {
     }
     pub fn detach(handle:isize){if handle!=0{rf_glass::detach(handle);}}
 
-    pub fn probe(_handle:isize)->(Status,String){
+    // Query our hidden HWND only. The GetIconInfo bitmaps are owned by this
+    // probe; the HICON itself belongs to winit and is not destroyed.
+    fn window_icon_dimensions(handle:isize,kind:u32)->Option<(i32,i32)>{
+        use windows::Win32::Foundation::WPARAM;
+        use windows::Win32::Graphics::Gdi::{BITMAP,DeleteObject,GetObjectW,HGDIOBJ};
+        use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo,HICON,ICONINFO,WM_GETICON,SendMessageW};
+        unsafe {
+            let icon=SendMessageW(HWND(handle as _),WM_GETICON,Some(WPARAM(kind as usize)),None);
+            if icon.0==0{return None;}
+            let mut info=ICONINFO::default();
+            GetIconInfo(HICON(icon.0 as _),&mut info).ok()?;
+            let mut bitmap=BITMAP::default();
+            let n=GetObjectW(HGDIOBJ(info.hbmColor.0),size_of::<BITMAP>() as i32,Some((&mut bitmap as *mut BITMAP).cast()));
+            let _=DeleteObject(HGDIOBJ(info.hbmColor.0));
+            let _=DeleteObject(HGDIOBJ(info.hbmMask.0));
+            (n>0).then_some((bitmap.bmWidth,bitmap.bmHeight))
+        }
+    }
+
+    pub fn probe(handle:isize)->(Status,String){
         // Hidden capability probe only: no capture or glass attach is needed.
         let alpha=iced_wgpu::window::compositor::klein_composed_alpha();
         let copy=iced_wgpu::window::compositor::klein_popup_copy_supported();
         let status=Status::fallback("Hidden capability probe");
-        (status,format!("OS build: {:?}\nTransparency preference: {:?}\nDirectComposition alpha: {alpha}\nSurface COPY_SRC: {copy}\nPASS: {}\nNo capture was attached.\n",build(),effects_enabled(),alpha&&copy))
+        let small=window_icon_dimensions(handle,0);
+        let big=window_icon_dimensions(handle,1);
+        (status,format!("OS build: {:?}\nTransparency preference: {:?}\nDirectComposition alpha: {alpha}\nSurface COPY_SRC: {copy}\nWindow small icon bitmap: {small:?}\nWindow taskbar icon bitmap: {big:?}\nPASS: {}\nNo capture was attached.\n",build(),effects_enabled(),alpha&&copy))
     }
 
 }
