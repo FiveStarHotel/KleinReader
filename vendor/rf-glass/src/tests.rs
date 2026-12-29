@@ -408,7 +408,7 @@ fn rotated_source_crops_into_upright_region_for_all_orientations() {
             )
             .expect("target");
             let rtv = super::gpu::rtv_mip(&r.g, &target, windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM, 0).expect("rtv");
-            super::gpu::glass_pass(r, &region, &prepared, &geo, &rtv);
+            super::gpu::glass_pass(r, &region, &prepared, &geo, &gpu::Plan::WHOLE, &rtv);
             let out = super::gpu::readback(&r.g, &target, geo.w, geo.h, 4).expect("readback");
             let off = (20 * geo.w as usize + 20) * 4;
             let got = [out[off + 2], out[off + 1], out[off]];
@@ -633,10 +633,14 @@ fn an_island_with_its_own_radius_is_a_capsule() {
 fn the_shaders_made_at_build_time_are_what_a_compile_at_start_makes() {
     use gpu::{compile, embedded};
     use windows::Win32::Graphics::Direct3D::Fxc::D3DCOMPILE_IEEE_STRICTNESS;
-    let cases: [(&str, &[u8], &str, &str, u32); 5] = [
+    let cases: [(&str, &[u8], &str, &str, u32); 9] = [
         ("vs_main", embedded::VS_MAIN, "VSMain", "vs_5_0", 0),
         ("ps_crop", embedded::PS_CROP, "PSCrop", "ps_5_0", 0),
         ("ps_down", embedded::PS_DOWN, "PSDown", "ps_5_0", 0),
+        ("ps_half", embedded::PS_HALF, "PSHalf", "ps_5_0", 0),
+        ("ps_quarter", embedded::PS_QUARTER, "PSQuarter", "ps_5_0", 0),
+        ("ps_rim", embedded::PS_RIM, "PSRim", "ps_5_0", 0),
+        ("ps_flat", embedded::PS_FLAT, "PSFlat", "ps_5_0", 0),
         ("ps_glass", embedded::PS_GLASS, "PSGlass", "ps_5_0", 0),
         ("ps_glass_strict", embedded::PS_GLASS_STRICT, "PSGlass", "ps_5_0", D3DCOMPILE_IEEE_STRICTNESS),
     ];
@@ -1123,7 +1127,7 @@ fn render_with_effects(
         let off = gpu::tex2d(&r.g, geo.w, geo.h, 1, fmt, bind).map_err(e("target texture"))?;
         let rtv = gpu::rtv_mip(&r.g, &off, fmt, 0).map_err(e("target view"))?;
         r.g.ctx.ClearRenderTargetView(&rtv, &[0.0; 4]);
-        gpu::glass_pass(r, &region, &prepared, &geo, &rtv);
+        gpu::glass_pass(r, &region, &prepared, &geo, &gpu::Plan::WHOLE, &rtv);
         let out = gpu::readback(&r.g, &off, geo.w, geo.h, 4).map_err(e("read back"))?;
         if let Err(er) = r.g.dev.GetDeviceRemovedReason() {
             return Err(format!("the device was removed while drawing: {er}"));

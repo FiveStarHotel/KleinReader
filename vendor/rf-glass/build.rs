@@ -16,11 +16,15 @@
 use std::path::{Path, PathBuf};
 
 /// What gets compiled: output file, entry point, target profile, extra flags. Keep in step with `Renderer::new` in `gpu.rs`.
-const SHADERS: [(&str, &str, &str, u32); 5] = [
+const SHADERS: [(&str, &str, &str, u32); 9] = [
     ("vs_main.dxbc", "VSMain", "vs_5_0", 0),
     ("ps_crop.dxbc", "PSCrop", "ps_5_0", 0),
     ("ps_down.dxbc", "PSDown", "ps_5_0", 0),
+    ("ps_half.dxbc", "PSHalf", "ps_5_0", 0),
+    ("ps_quarter.dxbc", "PSQuarter", "ps_5_0", 0),
     ("ps_glass.dxbc", "PSGlass", "ps_5_0", 0),
+    ("ps_rim.dxbc", "PSRim", "ps_5_0", 0),
+    ("ps_flat.dxbc", "PSFlat", "ps_5_0", 0),
     ("ps_glass_strict.dxbc", "PSGlass", "ps_5_0", D3DCOMPILE_IEEE_STRICTNESS),
 ];
 const D3DCOMPILE_OPTIMIZATION_LEVEL3: u32 = 1 << 15;

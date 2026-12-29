@@ -43,7 +43,7 @@ use windows::Win32::Graphics::DirectComposition::{DCompositionCreateDevice, IDCo
 use windows::Win32::Graphics::Dwm::{
     DWM_WINDOW_CORNER_PREFERENCE, DWMWA_CLOAKED, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND, DWMWCP_ROUNDSMALL, DwmFlush, DwmGetWindowAttribute,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
     DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIDevice, IDXGIDevice3, IDXGIFactory2, IDXGISwapChain1,
@@ -63,7 +63,7 @@ use super::capture::{Dirty, MonError, Monitor, Pumped, is_device_lost, locate};
 use super::cover;
 use super::crossproc::{self, Foreign};
 use super::geom::Rc;
-use super::gpu::{self, Geometry, Gpu, LensList, Look, Region, Renderer, glass_pass, region_pad, reuse};
+use super::gpu::{self, Geometry, Gpu, LensList, Look, Plan, Region, Renderer, glass_pass, region_pad, reuse};
 use super::lens::LensSet;
 use super::rest::{self, Care};
 use super::retry::SessionRetry;
@@ -262,10 +262,13 @@ struct Target {
     target: IDCompositionTarget,
     w: u32,
     h: u32,
+    /// The swap chain has no alpha: the compositor then leaves out what lies under the window, which on an integrated GPU was more than
+    /// half of its work (26 % of the GPU against 11 % with a 1770 x 1260 window over a moving desktop).
+    opaque: bool,
 }
 
 impl Target {
-    unsafe fn new(gfx: &Gfx, hwnd: isize, w: u32, h: u32) -> Result<Target, Fail> {
+    unsafe fn new(gfx: &Gfx, hwnd: isize, w: u32, h: u32, opaque: bool) -> Result<Target, Fail> {
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: w,
             Height: h,
@@ -276,7 +279,7 @@ impl Target {
             BufferCount: 2,
             Scaling: DXGI_SCALING_STRETCH,
             SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-            AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+            AlphaMode: if opaque { DXGI_ALPHA_MODE_IGNORE } else { DXGI_ALPHA_MODE_PREMULTIPLIED },
             Flags: 0,
         };
         let sc = gfx.factory.CreateSwapChainForComposition(&gfx.r.g.dev, &desc, None).map_err(|e| ctx("creating the swap chain", e))?;
@@ -286,7 +289,7 @@ impl Target {
         let target = gfx.dcomp.CreateTargetForHwnd(hwnd_of(hwnd), false).map_err(|e| ctx("creating the composition target", e))?;
         target.SetRoot(&visual).map_err(|e| ctx("setting the root visual", e))?;
         gfx.dcomp.Commit().map_err(|e| ctx("committing the composition", e))?;
-        let t = Target { sc, _visual: visual, target, w, h };
+        let t = Target { sc, _visual: visual, target, w, h, opaque };
         // both flip buffers must hold a cleared frame before the first draw, or DirectComposition may show uninitialised memory
         for _ in 0..2 {
             t.clear_and_present(gfx)?;
@@ -607,6 +610,9 @@ impl Turns {
     }
 }
 
+/// How long the app's opaque content stands still before the glass under it is left out: while it scrolls, every step would uncover some.
+const OPAQUE_REST: Duration = Duration::from_millis(300);
+
 struct Win {
     hwnd: isize,
     dark: bool,
@@ -633,6 +639,13 @@ struct Win {
     stats: Stats,
     /// The lenses (selection pills) the app asked for, with their springs.
     lenses: LensSet,
+    /// What the app covers with opaque content (window px, `set_opaque`), and since when it has stood still.
+    opaque: Vec<Rc>,
+    opaque_since: Instant,
+    /// The picture on the screen was drawn without the glass under `opaque`.
+    holes: bool,
+    /// Draws of the whole glass since the buffers were made: both of them must hold one before parts are left out.
+    whole_draws: u8,
     /// When the lenses were last advanced; `None` while they rest, so the first step of a new motion is a zero step.
     lens_tick: Option<Instant>,
     /// The backdrop has to be copied and blurred again (a new picture of the screen, another place or size, another look). A draw that
@@ -675,6 +688,10 @@ impl Win {
             presented: None,
             stats: Stats::new(Instant::now()),
             lenses: LensSet::new(),
+            opaque: Vec::new(),
+            opaque_since: Instant::now(),
+            holes: false,
+            whole_draws: 0,
             lens_tick: None,
             stale: true,
             care: Care::Front,
@@ -691,6 +708,11 @@ impl Win {
     /// prepared, drawn, read back and counted when the engine decides what to capture and how long to wait.
     fn active(&self) -> bool {
         self.visible && !self.covered && !self.frozen
+    }
+
+    /// The glass is all of the window and covers what is behind it, so its picture needs no alpha.
+    fn fills_its_window(&self) -> bool {
+        self.shape.is_none() && self.notch_ear.is_none() && !self.cut_corners && self.shadow.is_none() && self.effects == super::GlassEffects::default()
     }
 
     /// Freezes the glass (`true`) or lets it follow the screen again. Thawing means drawing at once from a fresh backdrop, whatever
@@ -721,6 +743,25 @@ impl Win {
         self.restale();
         self.presented = None;
         true
+    }
+
+    /// The app covers other parts of the window with opaque content. Glass that comes into view by it is drawn at once, at the rate of the
+    /// window in front; glass that goes out of view is not worth a draw.
+    fn set_opaque(&mut self, rects: Vec<Rc>, now: Instant) {
+        self.opaque = rects;
+        self.opaque_since = now;
+        if std::mem::take(&mut self.holes) {
+            self.restale();
+            self.presented = None;
+            self.last_front = Some(now);
+            self.care = Care::Front;
+            self.set_frozen(false);
+        }
+    }
+
+    /// The parts of the window that need no glass now.
+    fn hidden(&self, now: Instant) -> &[Rc] {
+        if self.whole_draws >= 2 && now.saturating_duration_since(self.opaque_since) >= OPAQUE_REST { &self.opaque } else { &[] }
     }
 
     /// The window's rectangle (or its monitor) changed: somebody is moving or resizing it, and its glass has to follow at once, at the
@@ -869,14 +910,21 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     let mirror = mon.mirror().ok_or_else(|| Fail::Window("no mirror of the monitor".into()))?;
 
     // the swap chain: made on the first draw, resized when the client area changed
+    let opaque = w.fills_its_window();
+    if let Some(t) = w.target.take_if(|t| t.opaque != opaque) {
+        t.remove(gfx); // (a window can hold only one)
+    }
     let first_draw = w.target.is_none();
     match &mut w.target {
         None => {
-            w.target = Some(Target::new(gfx, w.hwnd, geo.w, geo.h)?);
+            w.target = Some(Target::new(gfx, w.hwnd, geo.w, geo.h, opaque)?);
+            w.presented = None;
+            w.whole_draws = 0;
         }
         Some(t) if (t.w, t.h) != (geo.w, geo.h) => {
             t.resize(gfx, geo.w, geo.h)?;
             w.presented = None; // the new buffers are empty
+            w.whole_draws = 0;
         }
         Some(_) => {}
     }
@@ -913,9 +961,17 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     }
     let lenses = w.lenses.draw_list();
     let t0 = Instant::now();
+    let hidden = w.hidden(t0);
+    let plan = Plan::new(&g, &look, &lenses, &w.effects, hidden);
+    let holes = !hidden.is_empty();
+    if plan.is_empty() {
+        w.holes = true;
+        w.stats.skipped += 1;
+        return Ok(Drawn::Skipped);
+    }
     let (mut prepared, hash) = match w.presented.map(|p| p.hash) {
         // only a lens moved: the region still holds the backdrop of the last draw, and its fingerprint is that draw's
-        Some(hash) if !w.stale => {
+        Some(hash) if !w.stale && region.serves(&plan) => {
             w.stats.reused += 1;
             (reuse(region, mirror, &g, &look), hash)
         }
@@ -924,7 +980,7 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
                 .iter()
                 .filter_map(|m| m.mirror().map(|s| (s, (m.rect().left - mrect.left, m.rect().top - mrect.top))))
                 .collect();
-            let prepared = gpu::prep_with(&gfx.r, region, mirror, &extra, &g, &look, false);
+            let prepared = gpu::prep_with(&gfx.r, region, mirror, &extra, &g, &look, &plan, false);
             // THE LOOP GUARD. Our own Present can make the compositor produce a new duplication frame whose picture (without our excluded
             // window) is unchanged; drawing for it would keep the engine busy at the refresh rate for ever. So a coarse level of the backdrop
             // is read back, and when it, the geometry, the look and the lenses all equal the last presented state, nothing is drawn.
@@ -952,11 +1008,15 @@ unsafe fn draw(gfx: &Gfx, mon: &Monitor, others: &[&Monitor], w: &mut Win) -> Re
     let mut rtv = None;
     gfx.r.g.dev.CreateRenderTargetView(&back, None, Some(&mut rtv)).map_err(|e| ctx("render target view", e))?;
     let Some(rtv) = rtv else { return Err(Fail::Window("no render target view".into())) };
-    glass_pass(&gfx.r, region, &prepared, &g, &rtv);
+    glass_pass(&gfx.r, region, &prepared, &g, &plan, &rtv);
     target.sc.Present(0, DXGI_PRESENT(0)).ok().map_err(|e| ctx("Present", e))?;
     super::bump_present_seq(w.hwnd);
     w.stats.glass += t1.elapsed();
     w.stats.presented += 1;
+    w.holes |= holes;
+    if !holes {
+        w.whole_draws = w.whole_draws.saturating_add(1);
+    }
     w.presented = Some(now);
     w.had_picture = true;
     if first_draw {
@@ -1239,6 +1299,11 @@ impl Engine {
                     w.effects = effects;
                     w.shape_changed = Some(Instant::now());
                     w.dirty = true;
+                }
+            }
+            Cmd::SetOpaque { hwnd, rects } => {
+                if let Some(w) = self.wins.get_mut(&hwnd) {
+                    w.set_opaque(rects, Instant::now());
                 }
             }
             Cmd::SetDark { hwnd, dark } => {
@@ -2076,7 +2141,10 @@ impl Engine {
         let mut touched = false;
         for w in self.wins.values_mut().filter(|w| w.active()) {
             let Some(g) = w.geo.filter(|g| g.on(hmon)) else { continue };
-            if dirty.touches(g.x - r.left, g.y - r.top, g.w, g.h, region_pad(g.scale())) {
+            let pad = region_pad(g.scale());
+            let at = (g.x - r.left, g.y - r.top);
+            let unseen = w.holes && w.region.as_ref().is_some_and(|reg| reg.misses(dirty, (at.0 - pad as i32, at.1 - pad as i32)));
+            if !unseen && dirty.touches(at.0, at.1, g.w, g.h, pad) {
                 w.restale();
                 touched = true;
             }
@@ -2429,6 +2497,29 @@ mod tests {
         }
         w.set_options(GlassOptions { radius_px: Some(12.0), shape: Some([8.0, 28.0, 340.0, 300.0]), dark: false, ..island });
         assert!(w.dirty && w.stale, "a theme change is a new backdrop pass even with a new shape");
+    }
+
+    /// The glass under opaque content is left out only after the content has stood still and both buffers hold a whole picture, and what
+    /// comes into view again is drawn at once whatever the loop guard remembers.
+    #[test]
+    fn glass_under_opaque_content_is_left_out_when_it_rests_and_is_back_at_once() {
+        let mut e = idle_engine(CaptureMode::Off);
+        e.wins.insert(1, Win::new(1, GlassOptions::window(true)));
+        let page = vec![Rc::new(10, 20, 300, 400)];
+        e.command(Cmd::SetOpaque { hwnd: 1, rects: page.clone() });
+        let w = e.wins.get_mut(&1).unwrap();
+        let rested = w.opaque_since + OPAQUE_REST;
+        assert!(w.hidden(rested).is_empty(), "the buffers hold no whole picture yet");
+        w.whole_draws = 2;
+        assert!(w.hidden(w.opaque_since).is_empty(), "it may be scrolling");
+        assert_eq!(w.hidden(rested), page);
+        (w.dirty, w.stale, w.care, w.frozen) = (false, false, Care::Behind, true);
+        w.set_opaque(page.clone(), rested);
+        assert!(!w.dirty, "a whole picture is on the screen: nothing comes into view");
+        w.holes = true;
+        w.set_opaque(vec![], rested);
+        assert!(w.dirty && w.stale && w.presented.is_none() && !w.frozen && !w.holes);
+        assert_eq!(w.care, Care::Front);
     }
 
     /// While a shape changes the engine takes each new one at once (a short wait for a frame, and not paced by the display, which would

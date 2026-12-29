@@ -121,7 +121,6 @@ pub enum Message {
     PollAccent,
     BackdropApplied(u64, crate::glass::Status),
     RefreshBackdrop,
-    PollGlass(u64,isize),
     ToggleTwoUp,
     /// Shows the document as slides, from the first page.
     StartSlides,
@@ -387,7 +386,7 @@ impl App {
         }
 
         if self.settings.accent==Accent::Windows {
-            subscriptions.push(iced::time::every(Duration::from_secs(2)).map(|_|Message::PollAccent));
+            subscriptions.push(iced::time::every(Duration::from_secs(2)).with(self.system_accent).filter_map(|(known,_)|(ui::theme::windows_accent()!=known).then_some(Message::PollAccent)));
         }
         if self.scroll_test.is_some() {
             subscriptions.push(window::frames().map(Message::Frame));
@@ -679,6 +678,9 @@ impl App {
         if !self.settings_open || !self.palette.native_glass {ui::popup_glass::clear(self.glass_handle,5);}
         if !self.find.open || !self.palette.native_glass || self.viewer.slide().is_some() {ui::popup_glass::clear(self.glass_handle,6);}
 
+        // The page view says what it covers whenever it is drawn, but not when it goes.
+        if self.document().is_none() || self.opening.is_some() {crate::glass::set_opaque(self.glass_handle,&[]);}
+
         self.sync();
 
         let page = self.viewer.current_page();
@@ -907,22 +909,25 @@ impl App {
             Message::RefreshBackdrop => {
                 if self.palette.appearance==Appearance::Glass && self.glass_handle==0 {return self.apply_backdrop();}
             }
-            Message::PollGlass(epoch,handle) => {
-                if self.backdrop_epoch.load(Ordering::Acquire)==epoch && self.palette.appearance==Appearance::Glass {
-                    return self.handle(Message::BackdropApplied(epoch,crate::glass::poll(handle)));
-                }
-            }
             Message::BackdropApplied(epoch,status) => {
                 if self.backdrop_epoch.load(Ordering::Acquire)==epoch{
                     self.glass_handle=status.handle;
                     self.palette=self.palette.appearance.palette().native(status.active).with_accent(self.settings.accent,self.system_accent);
                     self.backdrop_detail=Some(status.detail.clone());
-                    if let Some(path)=std::env::var_os("KLEIN_GLASS_QA_REPORT"){let _=std::fs::write(path,&status.detail);}
                     if self.options.glass_probe.is_some(){return window::oldest().and_then(window::close);}
                     if status.pending || status.active {
-                        let delay=if status.pending{50}else{500};
-                        let handle=status.handle;
-                        return Task::perform(tokio::time::sleep(std::time::Duration::from_millis(delay)),move |_| Message::PollGlass(epoch,handle));
+                        // Every message draws the window again, so only a change of the glass is one.
+                        let latest=self.backdrop_epoch.clone();
+                        return Task::perform(async move {
+                            let delay=Duration::from_millis(if status.pending{50}else{500});
+                            loop {
+                                tokio::time::sleep(delay).await;
+                                if latest.load(Ordering::Acquire)!=epoch{return status;}
+                                let now=crate::glass::poll(status.handle);
+                                if let Some(path)=std::env::var_os("KLEIN_GLASS_QA_REPORT"){let _=std::fs::write(path,&now.detail);}
+                                if (now.active,now.pending)!=(status.active,status.pending){return now;}
+                            }
+                        },move |status| Message::BackdropApplied(epoch,status));
                     }
                 }
             }

@@ -5,7 +5,9 @@
 
 use std::ffi::c_void;
 
-use super::{LookParams, MAX_LENSES, Shadow, luma};
+use super::capture::Dirty;
+use super::geom::{Rc, minus};
+use super::{GlassEffects, LookParams, MAX_LENSES, Shadow, luma};
 
 use windows::Win32::Foundation::{HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_IEEE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
@@ -453,12 +455,16 @@ pub(super) struct Renderer {
     vs: ID3D11VertexShader,
     ps_crop: ID3D11PixelShader,
     ps_down: ID3D11PixelShader,
+    ps_half: ID3D11PixelShader,
+    ps_quarter: ID3D11PixelShader,
     ps_glass: ID3D11PixelShader,
+    ps_rim: ID3D11PixelShader,
+    ps_flat: ID3D11PixelShader,
     cb: ID3D11Buffer,
     smp: ID3D11SamplerState,
     smp_ani: ID3D11SamplerState,
     /// The rasterizer with the scissor test on: the copy out of ANOTHER monitor's picture writes only the part of the region that lies on
-    /// that monitor (`prep_with`).
+    /// that monitor (`prep_with`), and a pass in parts (`Plan`) only its rectangles.
     scissor: ID3D11RasterizerState,
 }
 
@@ -467,6 +473,10 @@ pub(super) mod embedded {
     pub const VS_MAIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/vs_main.dxbc"));
     pub const PS_CROP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_crop.dxbc"));
     pub const PS_DOWN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_down.dxbc"));
+    pub const PS_HALF: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_half.dxbc"));
+    pub const PS_QUARTER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_quarter.dxbc"));
+    pub const PS_RIM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_rim.dxbc"));
+    pub const PS_FLAT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_flat.dxbc"));
     pub const PS_GLASS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_glass.dxbc"));
     pub const PS_GLASS_STRICT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ps_glass_strict.dxbc"));
 }
@@ -523,6 +533,10 @@ impl Renderer {
         };
         let ps_crop = mkps(embedded::PS_CROP, "PSCrop", 0)?;
         let ps_down = mkps(embedded::PS_DOWN, "PSDown", 0)?;
+        let ps_half = mkps(embedded::PS_HALF, "PSHalf", 0)?;
+        let ps_quarter = mkps(embedded::PS_QUARTER, "PSQuarter", 0)?;
+        let ps_rim = mkps(embedded::PS_RIM, "PSRim", 0)?;
+        let ps_flat = mkps(embedded::PS_FLAT, "PSFlat", 0)?;
         let ps_glass =
             if strict { mkps(embedded::PS_GLASS_STRICT, "PSGlass", D3DCOMPILE_IEEE_STRICTNESS)? } else { mkps(embedded::PS_GLASS, "PSGlass", 0)? };
         let (mut cbuf, mut smp, mut smp_ani) = (None, None, None);
@@ -567,12 +581,32 @@ impl Renderer {
             )
             .map_err(|e| format!("CreateRasterizerState: {e}"))?;
         match (cbuf, smp, smp_ani, scissor) {
-            (Some(cb), Some(smp), Some(smp_ani), Some(scissor)) => Ok(Renderer { g, vs, ps_crop, ps_down, ps_glass, cb, smp, smp_ani, scissor }),
+            (Some(cb), Some(smp), Some(smp_ani), Some(scissor)) => Ok(Renderer { g, vs, ps_crop, ps_down, ps_half, ps_quarter, ps_glass, ps_rim, ps_flat, cb, smp, smp_ani, scissor }),
             _ => Err("D3D11 returned no object".into()),
         }
     }
 
     unsafe fn pass(&self, ps: &ID3D11PixelShader, rtv: &ID3D11RenderTargetView, w: u32, h: u32, srv: &ID3D11ShaderResourceView, cb: &Cb) {
+        self.bind(ps, rtv, w, h, srv, cb);
+        self.g.ctx.Draw(3, 0);
+    }
+
+    /// [`Renderer::pass`] that writes only these rectangles of the target.
+    unsafe fn pass_in(&self, rects: &[Rc], ps: &ID3D11PixelShader, rtv: &ID3D11RenderTargetView, w: u32, h: u32, srv: &ID3D11ShaderResourceView, cb: &Cb) {
+        if rects.is_empty() {
+            return;
+        }
+        self.bind(ps, rtv, w, h, srv, cb);
+        let c = &self.g.ctx;
+        c.RSSetState(&self.scissor);
+        for r in rects {
+            c.RSSetScissorRects(Some(&[RECT { left: r.l, top: r.t, right: r.r, bottom: r.b }]));
+            c.Draw(3, 0);
+        }
+        c.RSSetState(None);
+    }
+
+    unsafe fn bind(&self, ps: &ID3D11PixelShader, rtv: &ID3D11RenderTargetView, w: u32, h: u32, srv: &ID3D11ShaderResourceView, cb: &Cb) {
         let c = &self.g.ctx;
         c.PSSetShaderResources(0, Some(&[None])); // never bound for reading and writing at once
         c.UpdateSubresource(&self.cb, 0, None, cb as *const Cb as *const c_void, 0, 0);
@@ -584,7 +618,6 @@ impl Renderer {
         c.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
         c.PSSetShaderResources(0, Some(&[Some(srv.clone())]));
         c.PSSetSamplers(0, Some(&[Some(self.smp.clone()), Some(self.smp_ani.clone())]));
-        c.Draw(3, 0);
     }
 
     /// Unbind the render target and the texture, so a later resize or release of the swap chain's buffer is not held up by this context.
@@ -635,8 +668,14 @@ pub(super) unsafe fn rtv_mip(g: &Gpu, t: &ID3D11Texture2D, fmt: DXGI_FORMAT, mip
 
 /// A private BGRA render target of `w` x `h` px (what a swap chain's buffer is, for the measurements that draw without a window).
 pub(super) unsafe fn offscreen_target(g: &Gpu, w: u32, h: u32) -> R<ID3D11RenderTargetView> {
+    Ok(readable_target(g, w, h)?.1)
+}
+
+/// The same with its texture, for [`readback`].
+pub(super) unsafe fn readable_target(g: &Gpu, w: u32, h: u32) -> R<(ID3D11Texture2D, ID3D11RenderTargetView)> {
     let t = tex2d(g, w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_BIND_RENDER_TARGET.0 as u32)?;
-    rtv_mip(g, &t, DXGI_FORMAT_B8G8R8A8_UNORM, 0)
+    let v = rtv_mip(g, &t, DXGI_FORMAT_B8G8R8A8_UNORM, 0)?;
+    Ok((t, v))
 }
 
 unsafe fn srv_mip(g: &Gpu, t: &ID3D11Texture2D, fmt: DXGI_FORMAT, mip: u32, count: u32) -> R<ID3D11ShaderResourceView> {
@@ -696,6 +735,11 @@ impl Source {
         if let Some(d) = data {
             g.ctx.UpdateSubresource(&tex, 0, None, d.as_ptr() as *const c_void, w * 4, 0);
         }
+        Source::of(g, tex, w, h)
+    }
+
+    /// A picture that is there already.
+    pub(super) unsafe fn of(g: &Gpu, tex: ID3D11Texture2D, w: u32, h: u32) -> R<Source> {
         let srv = srv_mip(g, &tex, DXGI_FORMAT_B8G8R8A8_UNORM, 0, 1)?;
         Ok(Source { tex, srv, w, h, hdr: None, rotation: Rotation::Identity })
     }
@@ -742,6 +786,10 @@ pub(super) struct Region {
     srv: Vec<ID3D11ShaderResourceView>,
     full_srv: ID3D11ShaderResourceView,
     guard_level: u32,
+    /// The first level that was last written whole (`Plan::whole`).
+    whole: std::cell::Cell<u32>,
+    /// The region px that were left as they were, because only hidden glass reads them (`Plan::hidden_deep`).
+    unread: std::cell::RefCell<Vec<Rc>>,
     staging: ID3D11Texture2D,
 }
 
@@ -777,7 +825,20 @@ impl Region {
         let mut st = None;
         g.dev.CreateTexture2D(&d, None, Some(&mut st))?;
         let staging = st.ok_or_else(fail)?;
-        Ok(Region { w: rw, h: rh, pad, levels, tex, rtv, srv, full_srv, guard_level, staging })
+        Ok(Region { w: rw, h: rh, pad, levels, tex, rtv, srv, full_srv, guard_level, whole: std::cell::Cell::new(0), unread: Default::default(), staging })
+    }
+
+    /// Whether the region holds what a draw by `plan` reads (a lens that has just come may need the sharp level under it).
+    pub(super) fn serves(&self, plan: &Plan) -> bool {
+        let unread = self.unread.borrow();
+        self.whole.get() <= plan.whole && (unread.is_empty() || *unread == plan.hidden_deep)
+    }
+
+    /// Whether everything `dirty` changed (monitor px, the region's origin being at `at`) is where only hidden glass reads.
+    pub(super) fn misses(&self, dirty: &Dirty, at: (i32, i32)) -> bool {
+        let Dirty::Rects(rects) = dirty else { return false };
+        let (all, unread) = (Rc::xywh(0, 0, self.w, self.h), self.unread.borrow());
+        rects.iter().map(|d| Rc::new(d.left - at.0, d.top - at.1, d.right - at.0, d.bottom - at.1).intersect(&all)).all(|d| d.is_empty() || unread.iter().any(|u| u.intersect(&d) == d))
     }
 
     /// Whether this region is the right one for a glass of this size, or has to be allocated again.
@@ -899,7 +960,7 @@ pub(super) fn reuse(region: &Region, src: &Source, geo: &Geometry, look: &Look) 
 
 /// Passes 1 and 2: copy the glass rectangle plus padding out of the source, then build the blur pyramid.
 pub(super) unsafe fn prep(r: &Renderer, region: &Region, src: &Source, geo: &Geometry, look: &Look, check: bool) -> Prepared {
-    prep_with(r, region, src, &[], geo, look, check)
+    prep_with(r, region, src, &[], geo, look, &Plan::WHOLE, check)
 }
 
 /// Where the region takes its pixels from ANOTHER monitor's picture: the crop origin in that picture (`uReg.xy`) and the part of the
@@ -919,10 +980,19 @@ pub(super) fn other_monitor_crop(origin: (i32, i32), pad: u32, region: (u32, u32
 /// [`prep`], with the part of the region that lies on other monitors copied out of THEIR pictures (issue 383: a window across two
 /// monitors had glass on one half only, and the backdrop jumped to the other monitor's when the window's middle crossed over). `extra`
 /// are those pictures with their top left minus this monitor's, desktop px.
-pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extra: &[(&Source, (i32, i32))], geo: &Geometry, look: &Look, check: bool) -> Prepared {
+pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extra: &[(&Source, (i32, i32))], geo: &Geometry, look: &Look, plan: &Plan, check: bool) -> Prepared {
     let mut cb = make_cb(geo, look, src.desktop_size(), region, check);
     mark_source(&mut cb, src);
-    r.pass(&r.ps_crop, &region.rtv[0], region.w, region.h, &src.srv, &cb);
+    // The pyramid's first level can be made from the source itself when the crop would only repeat its pixels.
+    let direct = extra.is_empty() && src.hdr.is_none() && src.rotation == Rotation::Identity;
+    let whole = if direct { plan.whole } else { 0 };
+    region.whole.set(whole);
+    region.unread.replace(plan.hidden_deep.clone());
+    if whole > 0 {
+        r.pass_in(&plan.near[0], &r.ps_crop, &region.rtv[0], region.w, region.h, &src.srv, &cb);
+    } else {
+        r.pass(&r.ps_crop, &region.rtv[0], region.w, region.h, &src.srv, &cb);
+    }
     if !extra.is_empty() {
         let c = &r.g.ctx;
         for (other, delta) in extra {
@@ -937,18 +1007,135 @@ pub(super) unsafe fn prep_with(r: &Renderer, region: &Region, src: &Source, extr
         }
         c.RSSetState(None);
     }
-    for m in 1..region.levels as usize {
+    // the texture is allocated in steps, and nothing reads further than the glass, its padding and a few texels
+    let used = Rc::new(0, 0, (geo.w + 2 * region.pad + 64).min(region.w) as i32, (geo.h + 2 * region.pad + 64).min(region.h) as i32);
+    // no blur asked for reads deeper than this (20 CSS px is the acrylic one; the squeezed rim reads up to level 5)
+    let deepest = sigma_to_lod(look.blur.max(20.0) * geo.scale).ceil().max(5.0) as u32;
+    for m in 1..region.levels.min(deepest.max(region.guard_level) + 1) as usize {
         let (sw, sh) = ((region.w >> (m - 1)).max(1), (region.h >> (m - 1)).max(1));
         let (dw, dh) = ((region.w >> m).max(1), (region.h >> m).max(1));
         cb.pass = [1.0 / sw as f32, 1.0 / sh as f32, dw as f32, dh as f32];
-        r.pass(&r.ps_down, &region.rtv[m], dw, dh, &region.srv[m - 1], &cb);
+        let draw = |ps: &ID3D11PixelShader, from: &ID3D11ShaderResourceView, rects: &[Rc]| {
+            let step = 1 << m;
+            let rects: Vec<Rc> = rects.iter().map(|u| Rc::new(u.l / step, u.t / step, (u.r + step - 1) / step, (u.b + step - 1) / step)).collect();
+            r.pass_in(&rects, ps, &region.rtv[m], dw, dh, from, &cb);
+        };
+        // where only hidden glass reads, the first whole level keeps what it had, and the coarser ones follow from it
+        let seen = || without(vec![used], &plan.hidden_deep);
+        match (m as u32, whole) {
+            (1, 2) => {
+                let margin: Vec<Rc> = plan.near[1].iter().map(|n| Rc::new(n.l - 16, n.t - 16, n.r + 16, n.b + 16).intersect(&used)).collect();
+                draw(&r.ps_half, &src.srv, &margin);
+            }
+            (1, 1) => draw(&r.ps_half, &src.srv, &seen()),
+            (2, 2) => {
+                draw(&r.ps_quarter, &src.srv, &without(seen(), &plan.near[1]));
+                draw(&r.ps_down, &region.srv[1], &plan.near[1]);
+            }
+            _ => draw(&r.ps_down, &region.srv[m - 1], &[used]),
+        }
     }
     Prepared { cb }
 }
 
+/// `SigmaToLod` of the shader.
+fn sigma_to_lod(sigma_px: f32) -> f32 {
+    (1.2 * sigma_px).max(1.0).log2().min(MAX_LEVELS as f32 - 1.0)
+}
+
+/// `from` without any of `cut`.
+fn without(from: Vec<Rc>, cut: &[Rc]) -> Vec<Rc> {
+    cut.iter().fold(from, |v, c| v.into_iter().flat_map(|p| minus(p, *c)).collect())
+}
+
+/// Which parts of a glass are drawn, and how.
+///
+/// WHY. The whole look in one shader over the whole window cost 7.2 ms a frame for a 1770 x 1260 window on an integrated GPU (Intel UHD),
+/// and 3 ms more went into its backdrop. But the optics are only in the rim band; deeper in, an ordinary window is one read of the blur,
+/// a grade and a tint (`PSFlat`), and the fine levels of the backdrop are read near the edges only. The parts give the picture the whole
+/// shader gives (`cost_tests.rs` compares them).
+#[derive(Debug, Default)]
+pub(super) struct Plan {
+    /// An ordinary window (what `plain` in the shader asks for): drawn by `rim` and `flat`. Otherwise by the general shader, whole.
+    plain: bool,
+    rim: Vec<Rc>,
+    flat: Vec<Rc>,
+    /// The first level of the backdrop (0, 1 or 2) that is needed everywhere.
+    whole: u32,
+    /// Of the levels before it, the region px that are read.
+    near: [Vec<Rc>; 2],
+    /// The region px that only hidden glass reads, however blurred.
+    hidden_deep: Vec<Rc>,
+}
+
+impl Plan {
+    pub(super) const WHOLE: Plan = Plan { plain: false, rim: Vec::new(), flat: Vec::new(), whole: 0, near: [Vec::new(), Vec::new()], hidden_deep: Vec::new() };
+
+    /// Everything is hidden: there is nothing to draw.
+    pub(super) fn is_empty(&self) -> bool {
+        self.plain && self.rim.is_empty() && self.flat.is_empty()
+    }
+
+    /// `hidden` are the window px the app covers with something opaque: nothing is drawn there and the target keeps what it had.
+    pub(super) fn new(geo: &Geometry, look: &Look, lenses: &LensList, effects: &GlassEffects, hidden: &[Rc]) -> Plan {
+        let s = geo.scale;
+        let lod = sigma_to_lod(look.blur * s);
+        let band = look.max_bezel.min(geo.w.min(geo.h) as f32 / s * look.bezel).max(4.0);
+        let window = geo.shape.is_none() && !geo.cut_corners && geo.shadow.is_none() && *effects == GlassEffects::default();
+        if !(window && look.zoom == 1.0 && look.dispersion == 0.0 && lod >= 0.5 && geo.radius_px <= band * s) {
+            return Plan::WHOLE;
+        }
+        let glass = Rc::new(0, 0, geo.w as i32, geo.h as i32);
+        let inset = |r: Rc, by: f32| {
+            let by = by.ceil() as i32;
+            Rc::new(r.l + by, r.t + by, r.r - by, r.b - by)
+        };
+        let core = inset(glass, band * s + 1.0);
+        // a lens and its shadow (gone 16 px out), which its clip cuts
+        let lens: Vec<Rc> = lenses.l[..lenses.n]
+            .iter()
+            .map(|l| {
+                let px = |r: [f32; 4], by: f32| Rc::new((r[0] - by).floor() as i32, (r[1] - by).floor() as i32, (r[0] + r[2] + by).ceil() as i32, (r[1] + r[3] + by).ceil() as i32);
+                px(l.rect, (look.lens.shadow_dy + 16.0) * s).intersect(&px(l.clip, 1.0))
+            })
+            .collect();
+        // under a lens nothing is hidden: it shows the glass on top of what the app has there
+        let seen = without(vec![glass], &without(hidden.to_vec(), &lens));
+        let lens: Vec<Rc> = lens.iter().map(|l| l.intersect(&core)).filter(|l| !l.is_empty()).collect();
+        let mut rim = without(seen.clone(), &[core]);
+        rim.extend(&lens);
+        let flat = without(seen.iter().map(|p| p.intersect(&core)).filter(|p| !p.is_empty()).collect(), &lens);
+
+        // The furthest a ray at the edge is bent: the shift over the thickness at grazing incidence, tan(90 - asin(1 / 1.5)) = 1.118 of it.
+        let bent = 1.118 * band * look.depth;
+        // a lens reads from its own frost upwards anywhere, the rest of the glass from the whole frost
+        let deep_lod = if lenses.n > 0 { sigma_to_lod(look.lens.frost.min(1.6) * s) } else { lod };
+        let pad = region_pad(s) as i32;
+        let in_region = |r: Rc| Rc::new(r.l + pad, r.t + pad, r.r + pad, r.b + pad);
+        // Level m is read where the frost asks for one below m + 1, which is near the edge (smoothstep(t) >= t * t).
+        let near = [1.0, 2.0].map(|below: f32| {
+            let share = ((below / lod - look.rim_frost) / (1.0 - look.rim_frost)).clamp(0.0, 1.0).sqrt();
+            // (32 px: the footprint of the squeezed read, and the neighbours of a blurred one; on whole texels of level 2)
+            let (o, i) = (in_region(inset(glass, -32.0)), in_region(inset(glass, (share * band + bent) * s + 32.0)));
+            minus(Rc::new(o.l & !3, o.t & !3, (o.r + 3) & !3, (o.b + 3) & !3), Rc::new((i.l + 3) & !3, (i.t + 3) & !3, i.r & !3, i.b & !3))
+        });
+        // what a blurred read reaches around its own place through all the levels under it
+        let blur = 4.0 * lod.ceil().exp2();
+        let deep = inset(glass, (band + bent) * s + blur);
+        // (a lens reads the glass under it, hidden or not)
+        let hidden_deep = hidden.iter().filter(|_| lenses.n == 0).map(|h| in_region(inset(*h, blur).intersect(&deep))).filter(|r| !r.is_empty()).collect();
+        Plan { plain: true, rim, flat, whole: deep_lod.min(2.0) as u32, near, hidden_deep }
+    }
+}
+
 /// Pass 3: the glass into `rtv`, which is `geo.w` x `geo.h`.
-pub(super) unsafe fn glass_pass(r: &Renderer, region: &Region, p: &Prepared, geo: &Geometry, rtv: &ID3D11RenderTargetView) {
-    r.pass(&r.ps_glass, rtv, geo.w, geo.h, &region.full_srv, &p.cb);
+pub(super) unsafe fn glass_pass(r: &Renderer, region: &Region, p: &Prepared, geo: &Geometry, plan: &Plan, rtv: &ID3D11RenderTargetView) {
+    if plan.plain {
+        r.pass_in(&plan.flat, &r.ps_flat, rtv, geo.w, geo.h, &region.full_srv, &p.cb);
+        r.pass_in(&plan.rim, &r.ps_rim, rtv, geo.w, geo.h, &region.full_srv, &p.cb);
+    } else {
+        r.pass(&r.ps_glass, rtv, geo.w, geo.h, &region.full_srv, &p.cb);
+    }
     r.unbind();
 }
 
@@ -1055,7 +1242,7 @@ pub(super) unsafe fn render_on_frames(r: &Renderer, src_bgra: &[u8], src_w: u32,
             let mut p = prepared.clone();
             p.set_lenses(look, lenses);
             r.g.ctx.ClearRenderTargetView(&rtv, &[0.0; 4]);
-            glass_pass(r, &region, &p, geo, &rtv);
+            glass_pass(r, &region, &p, geo, &Plan::WHOLE, &rtv);
             pictures.push(readback(&r.g, &off, w, h, 4).map_err(e("read back"))?);
             if let Err(er) = r.g.dev.GetDeviceRemovedReason() {
                 return Err(format!("the device was removed while drawing: {er}"));

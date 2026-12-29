@@ -9,6 +9,11 @@
 //! One thing has to be done differently on OpenGL. Left to wait for the
 //! display itself, NVIDIA's driver spins a processor core. So frames are
 //! presented at once and paced against the compositor here: see [`pace`].
+//!
+//! On a computer with two graphics cards the renderer runs on the one that
+//! drives the main display unless `WGPU_POWER_PREF` says otherwise. The
+//! faster card would have to be kept awake, and every frame copied across,
+//! for a window the other one draws with ease.
 
 /// Settles the backend. Call before anything else is running: it sets
 /// environment variables, which is how the renderer is told.
@@ -29,6 +34,11 @@ pub fn select() {
             if native_glass && std::env::var_os("WGPU_DX12_PRESENTATION_SYSTEM").is_none()
                 && backend.as_deref().is_none_or(|backend| backend.eq_ignore_ascii_case("dx12")) {
                 std::env::set_var("WGPU_DX12_PRESENTATION_SYSTEM", "DxgiFromVisual");
+            }
+            // Without a preference the adapters keep the system's order, which
+            // starts with the one the main display is on.
+            if std::env::var_os("WGPU_POWER_PREF").is_none() {
+                std::env::set_var("WGPU_POWER_PREF", "none");
             }
             match backend.as_deref() {
                 // Windows always has Direct3D 12. Naming it stops the

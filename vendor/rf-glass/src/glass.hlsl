@@ -140,10 +140,8 @@ float4 PSCrop(float4 pos : SV_Position) : SV_Target
 }
 
 // Pass 2: 13 tap downsample (Jimenez, "Next generation post processing in Call of Duty: Advanced Warfare"), one level of the chain.
-float4 PSDown(float4 pos : SV_Position) : SV_Target
+float4 Down13(float2 uv, float2 t)
 {
-    float2 uv = pos.xy / uPass.zw;
-    float2 t = uPass.xy;
     float4 e = tA.SampleLevel(sLin, uv, 0);
     float4 a = tA.SampleLevel(sLin, uv + t * float2(-2,  2), 0);
     float4 b = tA.SampleLevel(sLin, uv + t * float2( 0,  2), 0);
@@ -158,6 +156,30 @@ float4 PSDown(float4 pos : SV_Position) : SV_Target
     float4 l = tA.SampleLevel(sLin, uv + t * float2(-1, -1), 0);
     float4 m = tA.SampleLevel(sLin, uv + t * float2( 1, -1), 0);
     return e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+}
+
+float4 PSDown(float4 pos : SV_Position) : SV_Target
+{
+    return Down13(pos.xy / uPass.zw, uPass.xy);
+}
+
+// The first level of the chain straight from the source, for an upright 8 bit picture: the crop would only repeat its pixels, so this
+// is PSCrop + PSDown without the full size copy in between.
+float4 PSHalf(float4 pos : SV_Position) : SV_Target
+{
+    return Down13((uReg.xy + pos.xy * 2.0) / uReg.zw, 1.0 / uReg.zw);
+}
+
+// The second level straight from the source, for the deep parts where nothing reads the first: a box of 8 x 8 px in 16 reads. (Its variance
+// is 3.5 px^2 less than two rounds of PSDown give, of the 100 and more the frost has there.)
+float4 PSQuarter(float4 pos : SV_Position) : SV_Target
+{
+    float2 at = uReg.xy + pos.xy * 4.0;
+    float4 sum = 0;
+    [unroll] for (int y = -3; y <= 3; y += 2)
+        [unroll] for (int x = -3; x <= 3; x += 2)
+            sum += tA.SampleLevel(sLin, (at + float2(x, y)) / uReg.zw, 0);
+    return sum / 16.0;
 }
 
 // STEP 0. Rounded box: half sizes h, corner radius r (circle: h = r). p from the centre. Returns d (negative inside) and the outward unit normal.
@@ -344,7 +366,9 @@ float4 ApplyLens(uint i, float4 base, float2 pos)
     return o;
 }
 
-float4 PSGlass(float4 pos : SV_Position) : SV_Target
+// `plain` (a literal, so the compiler drops what it rules out): an ordinary window, the whole target covered, no ears, clip, shadow,
+// dispersion, zoom, acrylic, underlay, dissolved edge or debug mode. The caller checks that (`Prepared::plain`).
+float4 Glass(float4 pos, uniform bool plain)
 {
     const float s = uShape.w;
     float2 pw = pos.xy - uWin.xy * 0.5 - uSub.xy;   // device px from the centre
@@ -375,7 +399,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
     // `dEar` is the deepest of the two ear distances (negative inside an ear, CSS px), for the compound depth below.
     float earCov = 0.0;
     float dEar = -1.0e9;
-    if (uEar.x > 0.001)
+    [branch] if (!plain && uEar.x > 0.001)
     {
         float ee = uEar.x;
         float et = uEar.y;
@@ -428,15 +452,15 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
     float wx = (nTrue.x < 0.0) ? uRimEdge.x : uRimEdge.z;
     float wy = (nTrue.y < 0.0) ? uRimEdge.y : uRimEdge.w;
     float2 nw = nTrue * nTrue;
-    float edgeRim = saturate(nw.x * wx + nw.y * wy);
+    float edgeRim = plain ? 1.0 : saturate(nw.x * wx + nw.y * wy);
     // STEP 7: edge coverage. Point mode: crisp, a pixel whose centre is 0.5 px or more inside is fully covered (the screenshot's clip).
     // Smooth mode: a ramp one pixel wide centred on the contour (the pixel's covered share), so the outline has no steps.
     float shapeCov = (uExt.w > 0.5) ? saturate(DE * s * 2.0) : saturate(DE * s + 0.5);
     // A window: the system cuts the corners itself, to its own curve. Cutting them here too leaves the pixels between the two curves empty.
-    if (uOpt.x > 0.5) shapeCov = 1.0;
+    if (plain || uOpt.x > 0.5) shapeCov = 1.0;
     // Optional progressive clip rectangle (window device px; x < 0 disables). Applied to BOTH glass coverage and outer drop shadow.
     float clipCov = 1.0;
-    if (uClip.x >= 0.0)
+    if (!plain && uClip.x >= 0.0)
     {
         if (uClip.z <= uClip.x || uClip.w <= uClip.y)
         {
@@ -454,8 +478,9 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
 
     // The read position without dispersion and its footprint (how far it moves per output pixel). Taken here, outside every branch,
     // for all pixels: screen derivatives are not allowed inside varying flow control. Outside the shape t = 0, so v stays continuous.
-    float2 v0 = -n * ((uExt.y == 2.0) ? 0.0 : RimShift(saturate(Dc / B), B, B * uA.x) * edgeRim);
-    if (uA.w != 1.0) v0 += -p * (1.0 - 1.0 / uA.w);
+    float rim = (!plain && uExt.y == 2.0) ? 0.0 : RimShift(saturate(Dc / B), B, B * uA.x) * edgeRim;
+    float2 v0 = -n * rim;
+    if (!plain && uA.w != 1.0) v0 += -p * (1.0 - 1.0 / uA.w);
     float2 q0 = pos.xy + uExt.z + v0 * s;
     // ddx_fine / ddy_fine (the pixel's own row pair / column pair), not ddx / ddy: those are allowed to take one value for the whole 2 x 2
     // quad, in practice the top row's and the left column's, so the footprint in the bent corners differed between the left and the right
@@ -472,7 +497,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
     // as clear as without it. Dissolved seam edges (`uRimEdge == 0`) and clipped regions (`clipCov == 0`) also suppress the shadow cleanly.
     float sh = 0.0;
     // (a real branch: left to itself the compiler flattens it and every pixel of an ordinary window pays for the shadow's maths)
-    [branch] if (uD.y > 0.0)
+    [branch] if (!plain && uD.y > 0.0)
     {
         float2 n2;
         float d2 = ShapeDist(pE - float2(0.0, uD.z), h, r, n2);
@@ -487,23 +512,22 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
     float3 col = 0;
     if (cov > 0.0)
     {
-        // STEP 1: rim width B and thickness T
-        float T = B * uA.x;
+        // STEP 1: rim width B
         float t = saturate(Dc / B);
 
-        // STEP 2 + 3: rim shift (inward) and zoom term; dispersion scales the WHOLE vector per channel
-        float rim = (uExt.y == 2.0) ? 0.0 : RimShift(t, B, T) * edgeRim;
-        float2 v = -n * rim;
-        if (uA.w != 1.0) v += -p * (1.0 - 1.0 / uA.w);
-        if (uExt.y == 1.0) return float4(v.x, v.y, rim, B);
+        // STEP 2 + 3: rim shift (inward) and zoom term; dispersion scales the WHOLE vector per channel. It is v0 again, but worked out here
+        // for the general glass: taken from above, WARP's rounding moves the steepest reads (`the_backdrop_behind_a_shape_...`).
+        float2 v = plain ? v0 : -n * (RimShift(t, B, B * uA.x) * edgeRim);
+        if (!plain && uA.w != 1.0) v += -p * (1.0 - 1.0 / uA.w);
+        if (!plain && uExt.y == 1.0) return float4(v.x, v.y, rim, B);
 
         float2 rp = pos.xy + uExt.z;                // this pixel in region px
         // STEP 4: frost, the blur is in the region pyramid, taken before the displacement.
         // Deviation from the sheet: the outermost ring samples a sharper mip (factor uOpt.y at the edge, 1 where the band ends) so the rim bending stays visible;
         // dissolved/borderless edges (`edgeRim == 0`) keep uniform full frost all the way to the edge.
         float edgeFrost = lerp(1.0, lerp(uOpt.y, 1.0, smoothstep(0.0, 1.0, t)), edgeRim);
-        float ac = saturate(uEffect.y);
-        float bu = saturate(uEffect.z);
+        float ac = plain ? 0.0 : saturate(uEffect.y);
+        float bu = plain ? 0.0 : saturate(uEffect.z);
         float3 c = 0;
         [branch] if (bu < 1.0 || ac > 0.0)
         {
@@ -514,7 +538,7 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
             {
                 c = SampleAcrylicTent((rp + v * s) / uWin.zw, lod, ac);
             }
-            else if (uExt.w > 0.5 && lod < 0.001)
+            else if (!plain && uExt.w > 0.5 && lod < 0.001)
             {
                 // POINT sampling: the displacement filter of the browser reads the source pixel that holds the displaced position (rounded to a
                 // whole pixel), per channel. The screenshot shows it: 1 px lines stay 1 px crisp and the colour fringe is made of pure channel steps
@@ -528,12 +552,16 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
                 c.g = tA.Load(int3(clamp(int2(floor(rp + vs)), int2(0, 0), hi), 0)).g;
                 c.b = tA.Load(int3(clamp(int2(floor(rp + vs - dd)), int2(0, 0), hi), 0)).b;
             }
-            else if (uExt.w > 0.5)
+            else if (!plain && uExt.w > 0.5)
             {
                 // point mode with frost: plain trilinear taps of the blur level, as before
                 c.r = tA.SampleLevel(sLin, (rp + v * (k.r * s)) / uWin.zw, lod).r;
                 c.g = tA.SampleLevel(sLin, (rp + v * (k.g * s)) / uWin.zw, lod).g;
                 c.b = tA.SampleLevel(sLin, (rp + v * (k.b * s)) / uWin.zw, lod).b;
+            }
+            else if (plain || uB.x == 0.0)
+            {
+                c = TapSmooth(rp + v * s, gx, gy, major, lod);  // no dispersion: one read holds all three channels
             }
             else
             {
@@ -612,9 +640,9 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
         col = c;
     }
 
-    float op = saturate(uEffect.x);
+    float op = plain ? 1.0 : saturate(uEffect.x);
     float a = (cov + sh) * op;                      // the shadow is black: premultiplied colour = glass * coverage
-    if (uExt.x > 0.5 && (any(isnan(col)) || any(isinf(col)) || isnan(a))) return float4(1, 0, 1, 1);
+    if (!plain && uExt.x > 0.5 && (any(isnan(col)) || any(isinf(col)) || isnan(a))) return float4(1, 0, 1, 1);
     float4 o = float4(col * (cov * op), a);
     // the lenses, in slot order; with none (count 0) the picture is exactly the window's own
     // A real loop, not unrolled: ApplyLens is large and eight copies of it would make the shader slow to compile for no gain (the count
@@ -625,6 +653,28 @@ float4 PSGlass(float4 pos : SV_Position) : SV_Target
         if (uLens[2 * MAX_LENSES + i].y > 0.0)
             o = ApplyLens(i, o, pos.xy);
     }
-    if (uExt.x > 0.5 && (any(isnan(o)) || any(isinf(o)))) return float4(1, 0, 1, 1);
+    if (!plain && uExt.x > 0.5 && (any(isnan(o)) || any(isinf(o)))) return float4(1, 0, 1, 1);
     return o;
+}
+
+float4 PSGlass(float4 pos : SV_Position) : SV_Target { return Glass(pos, false); }
+
+float4 PSRim(float4 pos : SV_Position) : SV_Target { return Glass(pos, true); }
+
+// What Glass(pos, true) comes to where the glass is flat (deeper than the rim band, no lens): nothing is bent, the frost is whole, and of
+// the light only the soft glow is left. Most of a window is this, at a small part of the cost.
+float4 PSFlat(float4 pos : SV_Position) : SV_Target
+{
+    const float s = uShape.w;
+    float2 p = (pos.xy - uWin.xy * 0.5 - uSub.xy) / s;
+    float2 q = abs(p) - uShape.xy;                  // depth below each pair of sides, negative
+    float B = max(4.0, min(uA.z, min(2.0 * uShape.x, 2.0 * uShape.y) * uA.y));
+    float lod = SigmaToLod(uB.y * s);
+    float3 c = tA.SampleLevel(sLin, (pos.xy + uExt.z) / uWin.zw, lod).rgb;
+    c = ApplyGradeTint(c, uB.z, uB.w, uC.x, uTint);
+    float2 L = float2(cos(radians(uD.x)), sin(radians(uD.x)));
+    float facing = (q.x > q.y) ? (p.x >= 0.0 ? L.x : -L.x) : (p.y >= 0.0 ? L.y : -L.y);
+    float lit = pow(max(0.0, facing), 1.6) + 0.6 * 0.55 * pow(max(0.0, -facing), 2.2);
+    float soft = exp(max(q.x, q.y) / (0.55 * B)) * 0.22 * lit;
+    return float4(lerp(c, float3(1, 1, 1), min(1.0, soft * uC.y)), 1.0);
 }

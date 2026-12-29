@@ -91,7 +91,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let content: Element<'_, Message> = if let Some(path) = &app.opening {
         container(column![text("Opening document…").size(16).color(palette.text), text(path.file_name().unwrap_or_default().to_string_lossy().into_owned()).size(12).color(palette.muted)].align_x(Center).spacing(8)).center(Fill).into()
     } else if app.viewer.document().is_some() {
-        viewer::view(&app.viewer, palette, Message::Viewer)
+        viewer::view(&app.viewer, palette, app.glass_handle, Message::Viewer)
     } else if app.opening.is_some() {
         // The document is moments away; an invitation to open one would
         // only flash by.
@@ -202,7 +202,7 @@ fn document_tabs(app: &App) -> Element<'_, Message> {
 /// The whole window while slides are shown: one of them, and whatever there
 /// is to report.
 fn slide(app: &App) -> Element<'_, Message> {
-    let page = viewer::view(&app.viewer, app.palette, Message::Viewer);
+    let page = viewer::view(&app.viewer, app.palette, app.glass_handle, Message::Viewer);
     let toast = app
         .toast
         .as_ref()

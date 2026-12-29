@@ -125,7 +125,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThread, Get
 use windows::core::Interface;
 
 use super::geom::Rc;
-use super::gpu::{Geometry, Region, Renderer, glass_pass, offscreen_target, prep, region_pad};
+use super::gpu::{Geometry, Plan, Region, Renderer, glass_pass, offscreen_target, prep, region_pad};
 use super::wgc::{Power, SessionMonitor};
 
 /// How a measuring run asks the session for frames.
@@ -330,7 +330,7 @@ pub fn probe(opts: &ProbeOpts) -> Result<ProbeReport, String> {
                 if last_hash == Some(read.hash) {
                     rep.skipped += 1;
                 } else {
-                    glass_pass(&r, region, &prepared, geo, rtv);
+                    glass_pass(&r, region, &prepared, geo, &Plan::WHOLE, rtv);
                     rep.presented += 1;
                     last_hash = Some(read.hash);
                 }
@@ -371,7 +371,7 @@ pub fn probe_force(trials: u32, limit: Duration, monitor_at: (i32, i32)) -> Resu
         let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
         let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
-        let mut mon = SessionMonitor::open_with(&gpu, hmon, Power::Mains, 2)?;
+        let mut mon = SessionMonitor::open_with(&gpu, hmon, Power::Mains, 3)?;
         let mut ex = Exclusion::default();
         // the first picture, then quiet
         let t = Instant::now();
@@ -611,7 +611,7 @@ pub fn probe_dirty(secs: f64, interval: ProbeInterval, monitor_at: (i32, i32)) -
         let hmon = MonitorFromPoint(POINT { x: monitor_at.0, y: monitor_at.1 }, MONITOR_DEFAULTTOPRIMARY).0 as isize;
         let loc = locate(hmon).map_err(|e| format!("the monitor is not among the DXGI outputs: {e}"))?;
         let gpu = Gpu::on_adapter(&loc.adapter).map_err(|e| format!("the D3D11 device: {e}"))?;
-        let mut mon = SessionMonitor::open_with(&gpu, hmon, Power::Mains, 2)?;
+        let mut mon = SessionMonitor::open_with(&gpu, hmon, Power::Mains, 3)?;
         match interval {
             ProbeInterval::Policy { on_battery } => {
                 mon.retune(if on_battery { Power::Battery } else { Power::Mains });

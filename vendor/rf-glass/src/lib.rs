@@ -78,6 +78,8 @@ mod retry;
 mod reveal;
 mod spring;
 #[cfg(test)]
+mod cost_tests;
+#[cfg(test)]
 mod lens_tests;
 #[cfg(test)]
 mod look_tests;
@@ -364,6 +366,7 @@ pub(crate) enum Cmd {
     Attach { hwnd: isize, opts: GlassOptions },
     SetOptions { hwnd: isize, opts: GlassOptions },
     SetEffects { hwnd: isize, effects: GlassEffects },
+    SetOpaque { hwnd: isize, rects: Vec<geom::Rc> },
     SetDark { hwnd: isize, dark: bool },
     Detach { hwnd: isize },
     /// The registry of extra windows changed (see [`exclude_from_capture`]).
@@ -393,6 +396,7 @@ impl Cmd {
             Cmd::Attach { .. } => "attach",
             Cmd::SetOptions { .. } => "set_options",
             Cmd::SetEffects { .. } => "set_effects",
+            Cmd::SetOpaque { .. } => "set_opaque",
             Cmd::SetDark { .. } => "set_dark",
             Cmd::Detach { .. } => "detach",
             Cmd::ExtrasChanged => "extras",
@@ -517,8 +521,16 @@ fn lenses_sent() -> std::sync::MutexGuard<'static, BTreeMap<(isize, u8), LensSpe
     LENSES_SENT.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// What the app last said is opaque in each window ([`set_opaque`]), for the same reason.
+static OPAQUE_SENT: Mutex<BTreeMap<isize, Vec<geom::Rc>>> = Mutex::new(BTreeMap::new());
+
+fn opaque_sent() -> std::sync::MutexGuard<'static, BTreeMap<isize, Vec<geom::Rc>>> {
+    OPAQUE_SENT.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 fn forget_lenses(hwnd: isize) {
     lenses_sent().retain(|&(h, _), _| h != hwnd);
+    opaque_sent().remove(&hwnd);
 }
 
 fn look_guard() -> std::sync::MutexGuard<'static, LookParams> {
@@ -778,6 +790,26 @@ pub fn set_effects(hwnd: isize, effects: GlassEffects) {
     if matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
         send_if_running(Cmd::SetEffects { hwnd, effects: effects.sanitized() });
     }
+}
+
+/// Says which parts of a window its own content covers with something opaque (`[x, y, w, h]`, device px from the window's top left
+/// corner): once they have stood still for a moment, no glass is drawn under them, except under a lens. Say it when the content is
+/// drawn; what is uncovered is drawn again at once. The same rectangles again send nothing.
+pub fn set_opaque(hwnd: isize, rects: &[[f32; 4]]) {
+    if !matches!(states().get(&hwnd), Some(GlassState::Starting | GlassState::Running)) {
+        return;
+    }
+    // a pixel in from each side: the content may be snapped to the pixels another way than here
+    let rects: Vec<geom::Rc> = rects
+        .iter()
+        .map(|r| geom::Rc::new(r[0].ceil() as i32 + 1, r[1].ceil() as i32 + 1, (r[0] + r[2]).floor() as i32 - 1, (r[1] + r[3]).floor() as i32 - 1))
+        .filter(|r| !r.is_empty())
+        .collect();
+    if opaque_sent().get(&hwnd).map_or(rects.is_empty(), |sent| *sent == rects) {
+        return;
+    }
+    opaque_sent().insert(hwnd, rects.clone());
+    send_if_running(Cmd::SetOpaque { hwnd, rects });
 }
 
 /// Takes the glass off a window and clears its entry (also a failed one). Does nothing for a window that has none, so it can be called
